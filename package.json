@@ -35,7 +35,7 @@
     "icons": "node scripts/gen-icons.mjs",
     "postinstall": "wxt prepare",
     "test": "npm run build:agent && wxt build --mode e2e && node scripts/test-full-copy.mjs",
-    "test:live": "npm run build:agent && node .e2e/e2e-skatteverket.mjs",
+    "test:live": "npm run build:agent && node .e2e/e2e-skatteverket.mjs && node .e2e/e2e-amazon-live.mjs",
     "package:local": "npm run compile && npm run build && node scripts/package-local.mjs"
   },
   "devDependencies": {

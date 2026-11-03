@@ -324,7 +324,7 @@ export const inertCopy = <T extends Node>(node: T): T => {
 
 export const getButtonText = (btn: Element): string => {
   const c = inertCopy(btn) as unknown as HTMLElement;
-  c.querySelectorAll('svg, path').forEach((n) => n.remove());
+  c.querySelectorAll('svg, path, script, style, noscript, template').forEach((n) => n.remove());
   return cleanInline(
     c.innerText ||
       c.textContent ||

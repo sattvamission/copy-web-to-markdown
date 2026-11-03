@@ -41,7 +41,21 @@ export const slugify = (t: string | null | undefined): string =>
 export const absUrl = (u: string | null | undefined, base?: string): string => {
   const resolvedBase = base ?? globalThis.location?.href;
   try {
-    return new URL(u || '', resolvedBase).href;
+    if (/^javascript:/i.test((u || '').trim())) return '';
+    const url = new URL(u || '', resolvedBase);
+    if (/(^|\.)amazon\.(?:[a-z]{2,3}|co\.[a-z]{2}|com\.[a-z]{2})$/i.test(url.hostname) && ![...url.searchParams.keys()].some(key => /signature|^x-amz-/i.test(key))) {
+      if (/\/(?:sspa\/click|gp\/slredirect)(?:\/|$)/i.test(url.pathname) && url.searchParams.has('url')) {
+        const target = new URL(url.searchParams.get('url')!, url.origin);
+        if (/^https?:$/.test(target.protocol) && /(^|\.)amazon\.(?:[a-z]{2,3}|co\.[a-z]{2}|com\.[a-z]{2})$/i.test(target.hostname) && /\/(?:dp|gp\/product)\/[A-Z0-9]{10}(?:[/?]|$)/i.test(target.pathname)) return absUrl(target.href);
+      }
+      url.pathname = url.pathname.replace(/\/ref=[^/]*(?:\/.*)?$/, '');
+      const product = /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/i.exec(url.pathname);
+      if (product) url.pathname = `${url.pathname.startsWith('/-/') ? url.pathname.split('/').slice(0, 3).join('/') : ''}/dp/${product[1]}`;
+      for (const key of [...url.searchParams.keys()]) {
+        if (/^(?:ref_?|pd_rd.*|pf_rd.*|qid|sr|sprefix|crid|sp_csd|aref|tag|linkCode|creative(?:ASIN)?|ascsubtag|content-id|_encoding|ie)$/i.test(key) || /^utm_/i.test(key)) url.searchParams.delete(key);
+      }
+    }
+    return url.href;
   } catch {
     return u || '';
   }

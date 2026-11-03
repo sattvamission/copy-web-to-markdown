@@ -24,6 +24,7 @@ import {
 } from './dom';
 import { deriveFlags, resolveConfig } from './profiles';
 import { renderNode } from './html-to-md';
+import { amazonDisclosureElements, amazonProductRoot, AMAZON_NOISE_SELECTORS, missingAmazonImageDescriptions } from './amazon';
 import { normalizeMarkdownPreserveCode, postProcessMarkdown } from './md-postprocess';
 import { waitForSpaContentReady } from './spa-readiness';
 import { extractDropdownPanels, extractTabPanels } from './tab-handler';
@@ -98,6 +99,24 @@ export const expandDetailsElementsSafely = (ctx: ExtractContext): void => {
     openNativeDetails(ctx, root);
     revealLinkedPanels(ctx, root);
   }
+  for (const element of amazonDisclosureElements()) {
+    revealElement(ctx, element);
+    element.style.setProperty('height', 'auto', 'important');
+    element.style.setProperty('max-height', 'none', 'important');
+    element.style.setProperty('overflow', 'visible', 'important');
+  }
+};
+
+const revealElement = (ctx: ExtractContext, panel: HTMLElement): void => {
+  if (ctx.state.touchedCollapseElements.some(record => record.el === panel)) return;
+  const attributes = Object.fromEntries(['class', 'style', 'hidden', 'aria-hidden'].map(name => [name, panel.getAttribute(name)]));
+  ctx.state.touchedCollapseElements.push({ el: panel, attributes });
+  if (panel.classList.contains('collapse') || panel.classList.contains('collapse2')) panel.classList.add('show', 'in');
+  panel.removeAttribute('hidden');
+  if (panel.getAttribute('aria-hidden') === 'true') panel.setAttribute('aria-hidden', 'false');
+  panel.style.setProperty('display', 'block', 'important');
+  panel.style.setProperty('visibility', 'visible', 'important');
+  panel.style.setProperty('content-visibility', 'visible', 'important');
 };
 
 const revealLinkedPanels = (ctx: ExtractContext, root: Element | ShadowRoot): void => {
@@ -120,14 +139,7 @@ const revealLinkedPanels = (ctx: ExtractContext, root: Element | ShadowRoot): vo
       if (!panel || !root.contains(panel) || seen.has(panel)) continue;
       if (panel.closest(excluded) || isInsideDangerousNavigationArea(panel)) continue;
       seen.add(panel);
-      const attributes = Object.fromEntries(['class', 'style', 'hidden', 'aria-hidden'].map(name => [name, panel.getAttribute(name)]));
-      ctx.state.touchedCollapseElements.push({ el: panel, attributes });
-      if (panel.classList.contains('collapse') || panel.classList.contains('collapse2')) panel.classList.add('show', 'in');
-      panel.removeAttribute('hidden');
-      if (panel.getAttribute('aria-hidden') === 'true') panel.setAttribute('aria-hidden', 'false');
-      panel.style.setProperty('display', 'block', 'important');
-      panel.style.setProperty('visibility', 'visible', 'important');
-      panel.style.setProperty('content-visibility', 'visible', 'important');
+      revealElement(ctx, panel);
     }
   });
 };
@@ -309,7 +321,7 @@ export const buildFrontmatter = (
   const fm = [
     '---',
     `title: ${yq(title)}`,
-    `source: ${yq(location.href)}`,
+    `source: ${yq(absUrl(location.href))}`,
     `captured_at: ${yq(new Date().toISOString())}`,
     `language: ${yq(document.documentElement.lang || 'unknown')}`,
     `description: ${yq(description)}`,
@@ -497,6 +509,10 @@ export const runExtractor = async (
 ): Promise<ExtractResult> => {
   const progress: ProgressCallback = onProgress || (() => undefined);
   const config = resolveConfig(options, progress);
+  if (amazonProductRoot()) {
+    config.skipSelectors = [...config.skipSelectors, ...AMAZON_NOISE_SELECTORS];
+    config.emitAppendix = false;
+  }
   const flags = deriveFlags(config);
   const state = createExtractorState();
   const appendix = createAppendix();
@@ -543,8 +559,10 @@ export const runExtractor = async (
     // title heading, and on most well-formed pages the first heading the walk
     // meets is the page's own <h1> with the same text. Seeded here, after tab
     // capture, so panel rendering can never consume the window.
-    state.pendingTitleDedupe = cleanInline(document.title);
-    const bodyLines = renderNode(ctx, document.body, 0);
+    const pageTitle = cleanInline(amazonProductRoot()?.querySelector('#productTitle')?.textContent || document.title);
+    state.pendingTitleDedupe = pageTitle;
+    const bodyLines = renderNode(ctx, amazonProductRoot() || document.body, 0);
+    bodyLines.push(...missingAmazonImageDescriptions(bodyLines.join('\n')));
     const mrt = bodyLines.join('\n');
 
     const qm = buildQualityMetricsBlock(config, appendix, mrt, state.baselineBodyText);
@@ -553,7 +571,7 @@ export const runExtractor = async (
     const nsf = buildNoscriptFallback(config, mrt, state.baselineBodyText);
     const apx = buildAppendix(ctx);
 
-    const composed = [...fm, `# ${cleanInline(document.title) || 'Untitled page'}`, ''];
+    const composed = [...fm, `# ${pageTitle || 'Untitled page'}`, ''];
     if (config.structuredDataPosition === 'before-content' && sdLines.length) {
       composed.push(...sdLines);
     }

@@ -3,6 +3,7 @@
 // Ported from Rev-032v2 prototype (Sections 23, 27-32).
 
 import { BLOCK_TAGS, INDENT, INLINE_FORMATTING_TAGS } from '../constants';
+import { amazonLinkLabel, amazonProductRoot, amazonReview } from './amazon';
 import {
   absUrl,
   chooseCodeFence,
@@ -11,7 +12,6 @@ import {
   cleanInline,
   cleanMailtoTelLabel,
   escapeMd,
-  escapeMdTableCell,
   isStepNumberLike,
   isWordPressNoiseLink,
   sanitizeFormFieldValue,
@@ -142,7 +142,7 @@ export const renderInlineChildren = (
         else parts.push(`[image](${href})`);
         continue;
       }
-      let text = collectAnchorText(c);
+      let text = amazonLinkLabel(c, collectAnchorText(c));
       if (href.startsWith('mailto:') || href.startsWith('tel:')) {
         text = cleanMailtoTelLabel(href, text);
       }
@@ -162,12 +162,12 @@ export const renderInlineChildren = (
       continue;
     }
     if (tag === 'STRONG' || tag === 'B') {
-      const t = renderInlineChildren(ctx, c) || cleanInline(c.textContent);
+      const t = renderInlineChildren(ctx, c);
       if (t) parts.push(`**${t}**`);
       continue;
     }
     if (tag === 'EM' || tag === 'I') {
-      const t = renderInlineChildren(ctx, c) || cleanInline(c.textContent);
+      const t = renderInlineChildren(ctx, c);
       if (t) parts.push(`*${t}*`);
       continue;
     }
@@ -209,7 +209,7 @@ export const renderInlineChildren = (
       continue;
     }
     if (isBadge(ctx, c)) {
-      const t = cleanInline(c.textContent || '');
+      const t = renderInlineChildren(ctx, c);
       if (t) parts.push(`[Badge: ${esc(ctx, t)}]`);
       continue;
     }
@@ -227,14 +227,14 @@ export const renderInlineChildren = (
       continue;
     }
     if (INLINE_FORMATTING_TAGS.has(tag)) {
-      const t = renderInlineChildren(ctx, c) || cleanInline(c.textContent);
+      const t = renderInlineChildren(ctx, c);
       if (t) parts.push(t);
       continue;
     }
-    const t = cleanInline(c.textContent || '');
-    if (t) parts.push(t);
+    const t = renderInlineChildren(ctx, c);
+    if (t) parts.push(BLOCK_TAGS.has(tag) ? `\n${t}\n` : t);
   }
-  return cleanInline(parts.join(' ')).replace(/\s+\n\s+/g, '\n');
+  return parts.join(' ').split('\n').map(line => cleanInline(line)).join('\n').trim();
 };
 
 const LI_BLOCK_SKIP = new Set([
@@ -247,6 +247,7 @@ export const renderLiInlineText = (ctx: ExtractContext, li: Element): string =>
 // --- Form rendering (Section 28) ---
 
 export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: number): string[] => {
+  if (amazonProductRoot()) return [...form.childNodes].flatMap(child => renderNode(ctx, child, depth));
   const { config } = ctx;
   const indent = INDENT.repeat(depth);
   const action = absUrl(form.getAttribute('action') || location.href);
@@ -268,7 +269,7 @@ export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: nu
       placeholder: c.getAttribute('placeholder') || '',
       rawValue: c.getAttribute('value') || '',
       aria: c.getAttribute('aria-label') || '',
-      text: cleanInline(c.innerText || c.textContent || ''),
+      text: collectAnchorText(c),
       required: c.hasAttribute('required'),
       autocomplete: c.getAttribute('autocomplete') || '',
       sanitizedValue: '',
@@ -296,12 +297,12 @@ export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: nu
 
 // --- Table rendering (Section 29) ---
 
-export const renderTable = (table: HTMLTableElement, depth: number): string[] => {
+export const renderTable = (ctx: ExtractContext, table: HTMLTableElement, depth: number): string[] => {
   const lines: string[] = [];
   const pfx = INDENT.repeat(depth);
   const cap = table.querySelector(':scope > caption');
   if (cap) {
-    const ct = cleanInline(cap.textContent || '');
+    const ct = renderInlineChildren(ctx, cap);
     if (ct) lines.push('', `${pfx}**${escapeMd(ct)}**`);
   }
   const hs = table.querySelector(':scope > thead');
@@ -320,7 +321,7 @@ export const renderTable = (table: HTMLTableElement, depth: number): string[] =>
   const rd = ar
     .map((tr) =>
       [...tr.querySelectorAll<HTMLElement>(':scope > th, :scope > td')].flatMap((c) => {
-        const text = escapeMdTableCell(c.innerText || c.textContent || '');
+        const text = renderInlineChildren(ctx, c).replace(/\|/g, '\\|').replace(/\n/g, '<br>');
         const cs = Math.min(parseInt(c.getAttribute('colspan') || '1', 10) || 1, 20);
         const cells = [text];
         for (let i = 1; i < cs; i++) cells.push('');
@@ -699,8 +700,8 @@ export const renderNode = (
   const ariaHiddenNote = getAriaHiddenVisualNote(ctx, el);
   const stepNote = getStepNumberNote(ctx, el);
 
-  if (el.getAttribute('aria-hidden') === 'true') {
-    const vt = cleanInline(el.textContent || '');
+  if (el.getAttribute('aria-hidden') === 'true' && !el.querySelector('p,div,table,ul,ol')) {
+    const vt = renderInlineChildren(ctx, el);
     if (vt && /[\p{L}\p{N}]/u.test(vt)) {
       lines.push('');
       if (ariaHiddenNote) lines.push(ariaHiddenNote);
@@ -817,14 +818,28 @@ export const renderNode = (
     return lines;
   }
   if (isBadge(ctx, el)) {
-    const t = cleanInline(el.textContent || '');
+    const t = renderInlineChildren(ctx, el);
     if (t) lines.push(`${pfx}[Badge: ${esc(ctx, t)}]`);
     return lines;
   }
 
+  if (amazonProductRoot() && el.matches('[data-hook="review"]')) {
+    const review = amazonReview(el);
+    lines.push('', `${pfx}### ${esc(ctx, review.title)}`, '');
+    if (review.author) lines.push(`${pfx}**${esc(ctx, review.author)}**`);
+    if (review.metadata) lines.push(`${pfx}${esc(ctx, review.metadata)}`, '');
+    if (review.link) lines.push(`${pfx}[Review](${absUrl(review.link)})`, '');
+    if (review.body) lines.push(...renderNode(ctx, review.body, depth));
+    return lines;
+  }
+  if (amazonProductRoot() && el.matches('[data-action~="a-expander-toggle"]')) {
+    const title = cleanInline(el.querySelector('.a-expander-prompt')?.textContent || '');
+    return title && el.classList.contains('a-expander-header') ? ['', `${pfx}### ${esc(ctx, title)}`, ''] : [];
+  }
+
   if (/^H[1-6]$/.test(tag)) {
     const level = Number(tag.slice(1));
-    const t = renderInlineChildren(ctx, el) || cleanInline(el.innerText || el.textContent);
+    const t = renderInlineChildren(ctx, el);
     if (t) {
       // #8 (port of core#9): while the title-dedupe window is open, the first
       // heading the walk meets is skipped when its normalized textContent
@@ -903,12 +918,12 @@ export const renderNode = (
         ctx.appendix.links++;
       }
     } else {
-      let text = collectAnchorText(el);
+      let text = amazonLinkLabel(el, collectAnchorText(el));
       if (href.startsWith('mailto:') || href.startsWith('tel:')) {
         text = cleanMailtoTelLabel(href, text);
       }
       // Skip generic empty links.
-      if ((!text || text === 'link') && (href === '#' || href.endsWith('/#'))) return lines;
+      if ((!text || text === 'link') && (el.getAttribute('href') === '#' || href === '#' || href.endsWith('/#'))) return lines;
       if (config.typeLinkedImages) {
         const cls = classifyLink(href, text, !!ri);
         if (cls.type === 'social') {
@@ -946,8 +961,17 @@ export const renderNode = (
   } else if (tag === 'FORM') {
     return renderForm(ctx, el as HTMLFormElement, depth);
   } else if (tag === 'TABLE') {
-    return renderTable(el as HTMLTableElement, depth);
+    return renderTable(ctx, el as HTMLTableElement, depth);
   } else if (tag === 'LI') {
+    if (el.querySelector('p, div, section, article, table, blockquote, details, pre, figure, header, footer')) {
+      const inner = [...el.childNodes].flatMap(child => renderNode(ctx, child, depth + 1, opts));
+      while (inner.length && !inner[0]!.trim()) inner.shift();
+      const marker = el.parentElement?.tagName === 'OL' ? `${opts.listIndex || 1}.` : '-';
+      const baseIndent = INDENT.repeat(depth + 1);
+      const continuation = pfx + ' '.repeat(Math.max(INDENT.length, marker.length + 1));
+      if (inner.length) lines.push(`${pfx}${marker} ${inner.shift()!.trimStart()}`, ...inner.map(line => line.trim() ? continuation + (line.startsWith(baseIndent) ? line.slice(baseIndent.length) : line) : line), '');
+      return lines;
+    }
     const text = renderLiInlineText(ctx, el);
     const parentTag = el.parentElement ? el.parentElement.tagName : '';
     const listType = opts.listType || (parentTag === 'OL' ? 'ol' : 'ul');
@@ -968,13 +992,16 @@ export const renderNode = (
       }
     }
   } else if (tag === 'UL' || tag === 'OL') {
-    const lis = [...el.children].filter((c) => c.tagName === 'LI');
-    for (let i = 0; i < lis.length; i++) {
+    let listIndex = 0;
+    // Some sites use a list as a container for DIV review cards. Keep those children too.
+    for (const child of el.childNodes) {
+      const isItem = child.nodeType === Node.ELEMENT_NODE && (child as Element).tagName === 'LI';
+      if (isItem) listIndex++;
       lines.push(
-        ...renderNode(ctx, lis[i]!, depth, {
+        ...renderNode(ctx, child, depth, {
           ...opts,
           listType: tag === 'OL' ? 'ol' : 'ul',
-          listIndex: i + 1,
+          listIndex,
         }),
       );
     }
@@ -991,7 +1018,7 @@ export const renderNode = (
     const se = el.querySelector(':scope > summary') || el.querySelector('summary');
     const st = se
       ? renderInlineChildren(ctx, se) ||
-        cleanInline(se.textContent || 'Expandable details')
+        'Expandable details'
       : 'Expandable details';
     lines.push('', `<!-- AI: DETAILS START: ${st} -->`, `**Details:** ${st}`, '');
     for (const c of el.childNodes) {

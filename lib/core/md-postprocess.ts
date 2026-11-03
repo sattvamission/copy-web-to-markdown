@@ -322,7 +322,8 @@ export const dedupeAdjacentLinks = (
 
     // Also handle inline duplicates: [A](url) [A](url) on same line.
     const seen = new Set<string>();
-    const cleaned = line
+    const indentation = line.match(/^[ \t]*/)?.[0] || '';
+    const cleaned = indentation + line.slice(indentation.length)
       .replace(/\[([^\]]*)\]\(([^)]+)\)/g, (match, label: string, url: string) => {
         const sig = label + '|' + url;
         if (seen.has(sig)) return '';
