@@ -49,6 +49,14 @@ body {
   gap: 10px;
 }
 
+.shortcut-settings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-dim);
+}
+
 .header {
   display: flex;
   align-items: baseline;

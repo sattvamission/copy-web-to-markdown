@@ -34,6 +34,8 @@ const el = {
   version: $<HTMLSpanElement>('#version'),
   pageHost: $<HTMLDivElement>('#page-host'),
   profile: $<HTMLSelectElement>('#profile'),
+  shortcutLabel: $<HTMLSpanElement>('#shortcut-label'),
+  configureShortcut: $<HTMLButtonElement>('#configure-shortcut'),
   extract: $<HTMLButtonElement>('#extract'),
   status: $<HTMLDivElement>('#status'),
   log: $<HTMLDetailsElement>('#log'),
@@ -345,6 +347,11 @@ const initBridgeKey = (): void => {
 const init = async (): Promise<void> => {
   void initBridgeSwitch();
   el.version.textContent = `v${browser.runtime.getManifest().version}`;
+  el.configureShortcut.addEventListener('click', () => void browser.tabs.create({
+    url: /YaBrowser\//i.test(navigator.userAgent) ? 'browser://tune' : 'chrome://extensions/shortcuts',
+  }));
+  const command = (await browser.commands.getAll()).find(command => command.name === 'copy-page');
+  el.shortcutLabel.textContent = `Copy page: ${command?.shortcut || 'not assigned'}`;
   el.extract.addEventListener('click', () => void startExtract());
   el.copy.addEventListener('click', async () => {
     if (!lastResult?.markdown) return;

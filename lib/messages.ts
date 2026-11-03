@@ -9,6 +9,7 @@ export interface ExtractRequestMessage {
   type: 'PAGE2AI_EXTRACT';
   tabId: number;
   options: ExtractOptions;
+  copyToClipboard?: boolean;
 }
 
 /** extractor → popup/background (or background → popup with explicit tabId). */
@@ -27,6 +28,7 @@ export interface ResultMessage {
   result: ExtractResult;
   /** The Agent Bridge run this result belongs to; absent on a run the popup started. */
   bridgeRun?: string;
+  copied?: boolean;
 }
 
 /** What a caller stages under OPTIONS_GLOBAL_KEY before injecting the extractor:
@@ -34,6 +36,7 @@ export interface ResultMessage {
  *  object, so a later staging replaces the id along with the options. */
 export interface StagedOptions extends ExtractOptions {
   bridgeRun?: string;
+  copyToClipboard?: boolean;
 }
 
 /** Site access the Agent Bridge needs: the manifest's optional_host_permissions,

@@ -147,6 +147,11 @@ try {
     (status2 ?? '').includes('previous extraction'),
     status2 ?? '',
   );
+  const shortcutLabel=await popup2.$eval('#shortcut-label',el=>el.textContent);
+  check('shortcut label shows actual Alt+C binding',shortcutLabel.includes('Alt+C'),shortcutLabel);
+  await popup2.click('#configure-shortcut');
+  const shortcuts=await browser.waitForTarget(t=>t.url()==='chrome://extensions/shortcuts');
+  check('Configure shortcut opens browser shortcut settings',Boolean(shortcuts));
 } finally {
   await browser.close().catch(() => {});
   server.close();

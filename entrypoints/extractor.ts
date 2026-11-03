@@ -4,6 +4,7 @@
 // runtime messaging; it never touches storage or downloads anything itself.
 
 import { runExtractor } from '~/lib/core/extractor';
+import { copyPageMarkdown } from '~/lib/copy-page';
 import {
   OPTIONS_GLOBAL_KEY,
   RUNNING_GLOBAL_KEY,
@@ -53,7 +54,7 @@ export default defineUnlistedScript(async () => {
   }
   g[RUNNING_GLOBAL_KEY] = true;
 
-  const { bridgeRun, ...options } = (g[OPTIONS_GLOBAL_KEY] ?? {}) as StagedOptions;
+  const { bridgeRun, copyToClipboard, ...options } = (g[OPTIONS_GLOBAL_KEY] ?? {}) as StagedOptions;
   delete g[OPTIONS_GLOBAL_KEY];
 
   try {
@@ -61,7 +62,8 @@ export default defineUnlistedScript(async () => {
       send({ type: 'PAGE2AI_PROGRESS', step, message, level: level ?? 'info' });
     });
     // The bridge takes only the result of the run it started (T178).
-    send({ type: 'PAGE2AI_RESULT', result, ...(bridgeRun ? { bridgeRun } : {}) });
+    const copied = copyToClipboard ? result.status === 'ok' && !!result.markdown && await copyPageMarkdown(result.markdown) : undefined;
+    send({ type: 'PAGE2AI_RESULT', result, ...(bridgeRun ? { bridgeRun } : {}), ...(copied !== undefined ? { copied } : {}) });
   } finally {
     g[RUNNING_GLOBAL_KEY] = false;
   }

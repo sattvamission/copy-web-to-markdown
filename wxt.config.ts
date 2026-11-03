@@ -5,7 +5,7 @@ export default defineConfig({
   manifestVersion: 3,
   manifest: ({ mode, browser }) => ({
     name: 'Page2AI — Full Copy (local fix)',
-    version: '1.7.0.3',
+    version: '1.7.0.4',
     description: 'Convert any webpage to clean, AI-ready Markdown. 100% local, open source.',
     // Chrome accepts the MV3 object form; Mozilla's validator rejects it outright
     // ("MANIFEST_FIELD_INVALID: /author must be string"), so Firefox gets a string.
@@ -21,6 +21,10 @@ export default defineConfig({
     // rather than required permissions"). Firefox 128+, Chrome 102+.
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     commands: {
+      'copy-page': {
+        suggested_key: { default: 'Alt+C', mac: 'Alt+C' },
+        description: 'Copy the full page as Markdown',
+      },
       // Opens the popup, which drives extraction. Ctrl+Shift+M is taken by
       // Chrome's profile switcher, so Alt+Shift+M (MarkDownload's convention).
       _execute_action: {

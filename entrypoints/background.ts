@@ -60,7 +60,7 @@ const initBridge = async (): Promise<void> => {
   }
 };
 
-const startExtraction = async ({ tabId, options }: ExtractRequestMessage): Promise<void> => {
+const startExtraction = async ({ tabId, options }: ExtractRequestMessage, copyToClipboard = false): Promise<void> => {
   // Stage options in the tab's isolated world first: executeScript({ files })
   // cannot pass args, and this cheap call also validates that the page is
   // injectable (chrome://, Web Store etc. reject here). Options must stay
@@ -70,7 +70,7 @@ const startExtraction = async ({ tabId, options }: ExtractRequestMessage): Promi
     func: (key: string, opts: unknown) => {
       (globalThis as Record<string, unknown>)[key] = opts;
     },
-    args: [OPTIONS_GLOBAL_KEY, options],
+    args: [OPTIONS_GLOBAL_KEY, { ...options, ...(copyToClipboard ? { copyToClipboard: true } : {}) }],
   });
 
   // Fire the actual extraction WITHOUT awaiting it: executeScript resolves only
@@ -79,6 +79,10 @@ const startExtraction = async ({ tabId, options }: ExtractRequestMessage): Promi
   void browser.scripting
     .executeScript({ target: { tabId }, files: ['/extractor.js'] })
     .catch((e) => {
+      if (copyToClipboard) {
+        void browser.action.setBadgeText({ tabId, text: '!' });
+        void browser.action.setTitle({ tabId, title: `Copy failed: ${errorText(e)}` });
+      }
       const msg: ProgressMessage = {
         type: 'PAGE2AI_PROGRESS',
         step: STEP_INJECT_ERROR,
@@ -93,6 +97,24 @@ const startExtraction = async ({ tabId, options }: ExtractRequestMessage): Promi
 export default defineBackground(() => {
   // A toggle can arrive while initBridge still awaits storage: chain on it.
   const bridgeReady = initBridge();
+
+  browser.commands.onCommand.addListener((command, commandTab) => {
+    if (command !== 'copy-page') return;
+    void (async () => {
+      const tab = commandTab?.id != null ? commandTab : (await browser.tabs.query({ active: true, currentWindow: true }))[0];
+      if (tab?.id == null) return;
+      const tabId = tab.id;
+      try {
+        await bridgeReady;
+        if (bridgeManager?.ownsTab(tabId)) throw new Error('This tab belongs to an AI agent');
+        await browser.action.setBadgeText({ tabId, text: '…' });
+        await startExtraction({ type: 'PAGE2AI_EXTRACT', tabId, options: { profile: 'auto' } }, true);
+      } catch (error) {
+        await browser.action.setBadgeText({ tabId, text: '!' });
+        await browser.action.setTitle({ tabId, title: `Copy failed: ${errorText(error)}` });
+      }
+    })().catch(() => undefined);
+  });
 
   // Both wake a sleeping worker, and waking runs initBridge above: the alarm every
   // 30 s while the bridge is on and not connected (a server started later), the
@@ -140,7 +162,7 @@ export default defineBackground(() => {
         } satisfies ExtractAck);
         return undefined;
       }
-      startExtraction(msg)
+      startExtraction(msg, msg.copyToClipboard === true)
         .then(() => sendResponse({ ok: true } satisfies ExtractAck))
         .catch((e) => sendResponse({ ok: false, error: errorText(e) } satisfies ExtractAck));
       return true; // keep the channel open for the async response
@@ -163,8 +185,9 @@ export default defineBackground(() => {
         savedAt: Date.now(),
       };
       void browser.storage.session.set({ [resultCacheKey(tabId)]: cached });
-      void browser.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
-      void browser.action.setBadgeText({ tabId, text: '✓' });
+      void browser.action.setBadgeBackgroundColor({ tabId, color: msg.copied === false ? '#dc2626' : '#16a34a' });
+      void browser.action.setBadgeText({ tabId, text: msg.copied === false ? '!' : '✓' });
+      if (msg.copied !== undefined) void browser.action.setTitle({ tabId, title: msg.copied ? 'Full page copied as Markdown' : 'Copy failed — open Page2AI and use Copy' });
     }
 
     if (msg?.type === 'PAGE2AI_PROGRESS' && msg.step === STEP_INJECT_ERROR) {
