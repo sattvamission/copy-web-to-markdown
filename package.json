@@ -33,9 +33,13 @@
     "zip:firefox": "wxt zip -b firefox",
     "compile": "tsc --noEmit",
     "icons": "node scripts/gen-icons.mjs",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "test": "npm run build:agent && wxt build --mode e2e && node scripts/test-full-copy.mjs",
+    "test:live": "npm run build:agent && node .e2e/e2e-skatteverket.mjs",
+    "package:local": "npm run compile && npm run build && node scripts/package-local.mjs"
   },
   "devDependencies": {
+    "puppeteer-core": "^25.16.0",
     "sharp": "^0.35.5",
     "typescript": "^5.9.3",
     "vite": "^8.3.5",

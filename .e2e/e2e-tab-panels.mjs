@@ -581,13 +581,12 @@ try {
     );
   }
 
-  // 4. Oversize panel: left in place in full — the tail must survive and the
-  //    panel must not be relocated under its button.
+  // 4. Full-copy default captures the entire large panel, including its tail.
   {
     const r = await extract(tab, sw, `${base}/oversize`);
     const md = r.markdown || '';
     check('oversize: tail of the huge panel survives', count(md, 'OVERSIZE_TAIL_MARKER') === 1);
-    check('oversize: huge panel not exported under the button', !/TAB PANEL START: Reference/.test(md));
+    check('oversize: entire huge panel exported under the button', /TAB PANEL START: Reference/.test(md));
     check('oversize: sibling normal panel still captured', count(md, 'NOTES_PANEL_PAYLOAD') === 1);
   }
 

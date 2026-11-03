@@ -282,16 +282,12 @@ export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: nu
     `${indent}<!-- AI: FORM START${formName ? ` — ${formName}` : ''} -->`,
     `${indent}**Form** — \`${method}\` → ${action}`,
   ];
-  if (!visibleFields.length) lines.push(`${indent}- (no visible fields)`);
-  else {
-    visibleFields.forEach((f) => {
-      const ll = f.label || f.placeholder || f.aria || f.text || f.name || '(unnamed)';
-      const fl: string[] = [];
-      if (f.required) fl.push('required');
-      if (f.type && f.type !== f.tag) fl.push(f.type);
-      else fl.push(f.tag);
-      lines.push(`${indent}- **${esc(ctx, ll)}** (${fl.join(', ')})`);
-    });
+  // Forms can wrap an entire record, not just input controls.
+  for (const child of form.childNodes) lines.push(...renderNode(ctx, child, depth));
+  // Inputs have no text nodes; retain their labels as in the original export.
+  for (const field of visibleFields.filter((field) => field.tag !== 'button')) {
+    const label = field.label || field.placeholder || field.aria || field.text || field.name || '(unnamed)';
+    lines.push(`${indent}- **${esc(ctx, label)}** (${field.type}${field.required ? ', required' : ''})`);
   }
   lines.push(`${indent}<!-- AI: FORM END -->`, '');
   ctx.appendix.forms.push({ action, method, formName, visibleFields, hiddenFields });

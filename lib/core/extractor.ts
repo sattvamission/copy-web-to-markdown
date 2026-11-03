@@ -18,6 +18,8 @@ import {
   getMeta,
   getPrimaryContentRoot,
   isInsideDangerousNavigationArea,
+  isContentVisible,
+  composedParent,
   resetComputedStyleCache,
 } from './dom';
 import { deriveFlags, resolveConfig } from './profiles';
@@ -71,6 +73,7 @@ export const createExtractorState = (): ExtractorState => ({
   capturedTabPanelTextSignatures: new Set(),
   knownTabButtonIds: new Set(),
   touchedDetailsElements: [],
+  touchedCollapseElements: [],
   taggedExporterAttrElements: new Set(),
   originalScrollPosition: null,
   baselineBodyText: '',
@@ -85,8 +88,51 @@ export const createExtractorState = (): ExtractorState => ({
 // --- Details expand / restore (Section 25) ---
 
 export const expandDetailsElementsSafely = (ctx: ExtractContext): void => {
-  if (!ctx.flags.allowOpenDetails) return;
-  const root = getPrimaryContentRoot();
+  // Static disclosure preparation also works in dashboard mode: no control is clicked.
+  const roots: (Element | ShadowRoot)[] = [getPrimaryContentRoot()];
+  for (const root of roots) {
+    if (ctx.config.traverseShadowDom) {
+      if ('shadowRoot' in root && root.shadowRoot) roots.push(root.shadowRoot);
+      root.querySelectorAll('*').forEach(el => { if (el.shadowRoot) roots.push(el.shadowRoot); });
+    }
+    openNativeDetails(ctx, root);
+    revealLinkedPanels(ctx, root);
+  }
+};
+
+const revealLinkedPanels = (ctx: ExtractContext, root: Element | ShadowRoot): void => {
+  const excluded = 'dialog, .modal, [aria-modal="true"], [popover], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"]';
+  const selectors = '[aria-expanded][aria-controls], [aria-expanded][href^="#"], [data-bs-toggle="collapse"], [data-toggle="collapse"], [data-toggle="collapse2"]';
+  const seen = new Set(ctx.state.touchedCollapseElements.map(record => record.el));
+  root.querySelectorAll(selectors).forEach(trigger => {
+    if (isInsideDangerousNavigationArea(trigger) || trigger.getAttribute('role') === 'tab') return;
+    if (trigger.closest(excluded)) return;
+    for (let parent: Element | null = trigger; parent; parent = composedParent(parent)) {
+      if (parent.matches(excluded) || isInsideDangerousNavigationArea(parent)) return;
+      if (!isContentVisible(parent) || parent.getAttribute('aria-hidden') === 'true') return;
+    }
+    if (trigger.hasAttribute('aria-haspopup') && trigger.getAttribute('aria-haspopup') !== 'false') return;
+    const target = trigger.getAttribute('data-bs-target') || trigger.getAttribute('data-target') || trigger.getAttribute('href');
+    const ids = trigger.getAttribute('aria-controls')?.trim().split(/\s+/) || (target?.startsWith('#') ? [target.slice(1)] : []);
+    const tree = root.getRootNode() as Document | ShadowRoot;
+    for (const id of ids) {
+      const panel = tree.getElementById(id);
+      if (!panel || !root.contains(panel) || seen.has(panel)) continue;
+      if (panel.closest(excluded) || isInsideDangerousNavigationArea(panel)) continue;
+      seen.add(panel);
+      const attributes = Object.fromEntries(['class', 'style', 'hidden', 'aria-hidden'].map(name => [name, panel.getAttribute(name)]));
+      ctx.state.touchedCollapseElements.push({ el: panel, attributes });
+      if (panel.classList.contains('collapse') || panel.classList.contains('collapse2')) panel.classList.add('show', 'in');
+      panel.removeAttribute('hidden');
+      if (panel.getAttribute('aria-hidden') === 'true') panel.setAttribute('aria-hidden', 'false');
+      panel.style.setProperty('display', 'block', 'important');
+      panel.style.setProperty('visibility', 'visible', 'important');
+      panel.style.setProperty('content-visibility', 'visible', 'important');
+    }
+  });
+};
+
+const openNativeDetails = (ctx: ExtractContext, root: Element | ShadowRoot): void => {
   root.querySelectorAll<HTMLDetailsElement>('details').forEach((det) => {
     if (isInsideDangerousNavigationArea(det)) return;
     ctx.state.touchedDetailsElements.push({
@@ -104,6 +150,12 @@ export const expandDetailsElementsSafely = (ctx: ExtractContext): void => {
 
 export const restoreDetailsElementsSafely = (ctx: ExtractContext): void => {
   if (!ctx.config.restoreDetailsAfterExport) return;
+  ctx.state.touchedCollapseElements.forEach(({ el, attributes }) => {
+    Object.entries(attributes).forEach(([name, value]) => {
+      if (value === null) el.removeAttribute(name);
+      else el.setAttribute(name, value);
+    });
+  });
   ctx.state.touchedDetailsElements.forEach((r) => {
     const d = r.el;
     if (!d || !d.isConnected) return;

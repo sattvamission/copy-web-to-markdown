@@ -270,6 +270,7 @@ export interface ExtractorState {
   capturedTabPanelTextSignatures: Set<string>;
   knownTabButtonIds: Set<string>;
   touchedDetailsElements: TouchedDetailsRecord[];
+  touchedCollapseElements: { el: HTMLElement; attributes: Record<string, string | null> }[];
   taggedExporterAttrElements: Set<HTMLElement>;
   originalScrollPosition: { x: number; y: number } | null;
   baselineBodyText: string;

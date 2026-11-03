@@ -106,6 +106,13 @@ jobs:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: xvfb-run -a node .e2e/e2e-smoke.mjs
 
+      - name: Full-copy disclosures and forms
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: |
+          node .e2e/e2e-full-copy.mjs
+          node .e2e/e2e-form-content.mjs
+
       # A/B: the same client-rendered fixture with the readiness gate off and on.
       # The control half must FAIL to render the late content. A suite where the
       # control passes is not testing the feature, it is testing the network.
