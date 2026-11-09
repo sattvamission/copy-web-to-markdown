@@ -515,17 +515,30 @@ export const isProbablyUnsafeTabButton = (
   return config.unsafeTabButtonTextPatterns.some((p) => p.test(t));
 };
 
+// A label wrapping a native <select> includes every <option> in textContent.
+ // Read the accessible label *without* descendant form controls or option text.
+const getLabelNameOnly = (label: HTMLLabelElement): string => {
+  const snapshot = inertCopy(label) as HTMLElement;
+  snapshot.querySelectorAll('input,select,textarea,button,option,optgroup,[role="combobox"],[role="listbox"]')
+    .forEach(control => control.remove());
+  return cleanInline(snapshot.textContent || '');
+};
+
 export const getDirectLabelText = (inp: Element): string => {
-  const labels: string[] = [];
-  if (inp.id) {
-    const eid = window.CSS && CSS.escape ? CSS.escape(inp.id) : inp.id.replace(/"/g, '\\"');
-    document.querySelectorAll<HTMLLabelElement>(`label[for="${eid}"]`).forEach((l) =>
-      labels.push(cleanInline(l.innerText || l.textContent)),
-    );
+  const native = inp as HTMLInputElement;
+  const labels = 'labels' in native && native.labels
+    ? Array.from(native.labels)
+    : [];
+  // Custom controls do not expose .labels.
+  const enclosing = inp.closest('label');
+  if (enclosing && !labels.includes(enclosing)) labels.push(enclosing);
+  if (inp.id && !labels.length) {
+    const owner = inp.getRootNode() as Document | ShadowRoot;
+    owner.querySelectorAll<HTMLLabelElement>('label[for]').forEach(label => {
+      if (label.htmlFor === inp.id) labels.push(label);
+    });
   }
-  const pl = inp.closest('label');
-  if (pl) labels.push(cleanInline(pl.innerText || pl.textContent));
-  return [...new Set(labels.filter(Boolean))].join(' / ');
+  return [...new Set(labels.map(getLabelNameOnly).filter(Boolean))].join(' / ');
 };
 
 // --- Anchor helpers (Section 21) ---

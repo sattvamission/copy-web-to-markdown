@@ -269,6 +269,8 @@ export interface ExtractorState {
   capturedDropdownPanelElements: WeakSet<Element>;
   capturedTabPanelTextSignatures: Set<string>;
   knownTabButtonIds: Set<string>;
+  // Active-state snapshot before tab discovery clicks change the page.
+  initiallyActiveTabs: WeakSet<Element>;
   touchedDetailsElements: TouchedDetailsRecord[];
   touchedCollapseElements: { el: HTMLElement; attributes: Record<string, string | null> }[];
   taggedExporterAttrElements: Set<HTMLElement>;

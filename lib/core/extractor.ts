@@ -19,6 +19,7 @@ import {
   getPrimaryContentRoot,
   isInsideDangerousNavigationArea,
   isContentVisible,
+  isMarkedSelected,
   composedParent,
   resetComputedStyleCache,
 } from './dom';
@@ -73,6 +74,7 @@ export const createExtractorState = (): ExtractorState => ({
   capturedDropdownPanelElements: new WeakSet(),
   capturedTabPanelTextSignatures: new Set(),
   knownTabButtonIds: new Set(),
+  initiallyActiveTabs: new WeakSet(),
   touchedDetailsElements: [],
   touchedCollapseElements: [],
   taggedExporterAttrElements: new Set(),
@@ -533,6 +535,16 @@ export const runExtractor = async (
 
     await activateLazyLoad(ctx);
     resetComputedStyleCache();
+    // Snapshot selected navigation tabs before any safe tab clicks. A widget's
+    // restored DOM can differ from the user's original selection.
+    document.querySelectorAll('button,[role="tab"],a[data-bs-toggle="tab"],a[data-toggle="tab"],.nav-tabs a,[aria-current="page"]')
+      .forEach(el => {
+        const inTabStrip = !!el.closest('.nav-tabs,[role="tablist"]');
+        const activeParent = inTabStrip && !!el.closest('li.active,li.selected');
+        if (isMarkedSelected(el) || activeParent || el.getAttribute('aria-current') === 'page') {
+          state.initiallyActiveTabs.add(el);
+        }
+      });
     await extractTabPanels(ctx);
     await extractDropdownPanels(ctx);
     resetComputedStyleCache();

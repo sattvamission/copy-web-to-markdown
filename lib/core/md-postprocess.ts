@@ -612,13 +612,13 @@ export const postProcessMarkdown = (
   progress?: ProgressCallback,
 ): string => {
   let md = normalizeMarkdownPreserveCode(text);
-  md = dedupeConsecutiveDuplicateLines(md, config);
-  md = dedupeRepeatedBlocks(md);
-  md = dedupeTabPanelDuplicates(md);
+  // Only the DOM renderer can prove two outputs refer to the same element.
+  // Text-equality collapse deletes legitimate repeated rows, list items and panel text.
+  // Preserve all source occurrences; structural tab panel capture already tracks identity.
   md = collapseShortAdjacentLines(md, config);
   md = cleanupPunctuation(md, config);
-  md = dedupeAdjacentLinks(md, config);
-  md = suppressRepeatedImages(md, config);
+  // Repeated links and images can be meaningful in separate records or cards.
+  // Do not remove them without source DOM identity.
   md = aggressiveCleanup(md, config, progress);
   md = compactLinkLabels(md, config);
   return md;

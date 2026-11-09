@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import puppeteer from 'puppeteer-core';
+
+const chrome = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome', '/usr/bin/chromium'].find(x => x && existsSync(x));
+const browser = await puppeteer.launch({ executablePath: chrome, headless: true, pipe: process.platform === 'win32' });
+try {
+  const page = await browser.newPage();
+  await page.setRequestInterception(true);
+  page.on('request', req => req.abort());
+  const agent = readFileSync('.output/agent/page2ai-agent.fn.js', 'utf8');
+  await page.setContent(
+    '<main><h1>Fidelity fixture</h1>' +
+    '<form><label for="sel">Dropdown (select)<select id="sel" name="my-select">' +
+      '<option>Open this select menu</option><option selected>Two</option><option>Three</option></select></label>' +
+    '<label for="on">Checked checkbox</label><input id="on" type="checkbox" checked>' +
+    '<label for="off">Default checkbox</label><input id="off" type="checkbox">' +
+    '<label>Nested radio<input type="radio" name="choose" checked></label>' +
+    '<label for="readonly">Readonly input</label><input id="readonly" value="Readonly value" readonly>' +
+    '<label for="file">File input</label><input type="file" id="file">' +
+    '<label for="notes">Notes</label><textarea id="notes">Original notes</textarea>' +
+    '<label for="secret">Password</label><input id="secret" type="password" value="NEVER-REVEAL">' +
+    '<label>Accept <a href="/terms">terms</a><input type="checkbox" checked></label>' +
+    '<button type="submit">Submit</button></form>' +
+    '<label for="visma">Logotype size</label>' +
+    '<div class="form-group"><select id="visma"><option>Small</option><option>Medium</option></select>' +
+    '<span class="holder customSelect"><span class="customSelectInner">Small</span></span></div>' +
+    '<ul><li>Same item</li><li>Same item</li><li>Same item</li></ul>' +
+    '<div><a href="/same">Same link</a><a href="/same">Same link</a></div>' +
+    '<table><thead><tr><th>Value</th></tr></thead><tbody>' +
+    '<tr><td>Repeat row</td></tr><tr><td>Repeat row</td></tr><tr><td>Repeat row</td></tr>' +
+    '</tbody></table>' +
+    '<div role="tablist"><button role="tab" aria-selected="true" aria-controls="one">Alpha</button>' +
+    '<button role="tab" aria-selected="false" aria-controls="two">Beta</button></div>' +
+    '<div id="one" role="tabpanel">This is panel one</div>' +
+    '<div id="two" role="tabpanel" hidden>This is panel two</div>' +
+    '<button aria-pressed="true">Bold</button>' +
+    '<nav class="nav-tabs"><a role="tab" class="active" aria-selected="true" href="#settings">Other settings</a>' +
+    '<a role="tab" aria-selected="false" href="#general">General</a></nav>' +
+    '<div class="carousel"><div role="tablist"><button role="tab">Go to slide 1</button>' +
+    '<button role="tab">Go to slide 2</button></div></div>' +
+    '</main>'
+  );
+  const result = await page.evaluate('(' + agent + ')({overrides:{lazyLoadMode:"none",extractTabs:false,spaReadinessMode:"off",qualityCheckEnabled:false}})');
+  assert.equal(result.status, 'ok', JSON.stringify(result.error));
+  const md = result.markdown;
+  const main = md.split('<!-- AI: PAGE CONTENT END -->')[0];
+  assert.match(main, /\*\*Dropdown \(select\)\*\*: Two/);
+  assert.ok(!main.includes('Dropdown (select) Open this select menu'), 'options must not contaminate the label');
+  assert.equal((main.match(/\*\*Checked checkbox\*\*: checked/g) || []).length, 1, 'label and state once');
+  assert.equal((main.match(/\*\*Default checkbox\*\*: unchecked/g) || []).length, 1, 'unchecked once');
+  assert.equal((main.match(/\*\*Nested radio\*\*: checked/g) || []).length, 1, 'nested label once');
+  assert.match(main, /\*\*Readonly input\*\*: Readonly value \(readonly\)/);
+  assert.match(main, /\*\*File input\*\*: \(no file selected\)/);
+  assert.match(main, /\*\*Notes\*\*: Original notes/);
+  assert.match(main, /\[terms\]\((?:https?:\/\/[^)]+)?\/terms\)/, 'nested link inside label survives');
+  assert.match(main, /\*\*Password\*\*: \\?\[REDACTED\\?\]/);
+  assert.ok(!md.includes('NEVER-REVEAL'), 'password never leaks');
+  assert.equal((main.match(/\*\*Logotype size\*\*: Small/g) || []).length, 1);
+  assert.ok(!main.includes('Small Small'), 'no mirrored select output');
+  assert.equal((main.match(/- Same item/g) || []).length, 3, 'all identical list items retained');
+  assert.equal((main.match(/Repeat row/g) || []).length, 3, 'all identical rows retained');
+  assert.equal((main.match(/\[Same link\]/g) || []).length, 2, 'both links retained');
+  assert.ok(!/<!-- AI: (?:repeated block|collapsed \d+ consecutive)/.test(md), 'no content-loss dedupe marker');
+  assert.match(main, /\[Tab Button: Alpha \| active\]/, 'initial active tab identified');
+  assert.match(main, /\[Tab Button: Beta\]/);
+  assert.match(main, /\[Toggle Button: Bold \| pressed:true\]/);
+  assert.match(main, /\[Other settings \(active\)\]\([^)]*#settings\)/, 'active anchor tab');
+  assert.ok(!main.includes('[Tab Button: Go to slide'), 'carousel controls are not content tabs');
+  assert.ok(!main.includes('- **Dropdown (select)** (select)'), 'no redundant form type inventory in body');
+  assert.match(md, /### Forms \(technical layer\)/, 'technical form fields remain in appendix');
+  console.log('PASS: lossless repeated DOM content, labels, native state, tab and toggles, technical appendix');
+} finally { await browser.close(); }

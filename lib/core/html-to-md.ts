@@ -29,6 +29,7 @@ import {
   getPseudoContent,
   isAnchorContentOnlyImage,
   isContentVisible,
+  isInsideNonTabWidget,
   isDropdownButton,
   isMathContainer,
   isRedundantListPseudoMarker,
@@ -38,7 +39,7 @@ import {
   shouldSkipImage,
 } from './dom';
 import type { ExtractContext, FormFieldRecord, RenderOptions } from '../types';
-import { renderControlState } from './form-controls';
+import { isNativeSelectMirror, renderControlState } from './form-controls';
 
 type ResolvedRenderOptions = Required<RenderOptions>;
 
@@ -115,6 +116,15 @@ export const renderInlineChildren = (
     if (isSkippable(c, config)) continue;
     if (!config.includeHiddenMeaningfulText && !isContentVisible(c)) continue;
     const tag = c.tagName;
+    if (isNativeSelectMirror(c)) continue;
+    if (tag === 'LABEL') {
+      const label = c as HTMLLabelElement;
+      const target = label.control;
+      if (target && isContentVisible(target) && !label.querySelector('a[href],button,img,svg') && renderControlState(ctx, target)) {
+        if (label.contains(target)) parts.push(renderControlState(ctx, target)!);
+        continue;
+      }
+    }
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag) || ['checkbox', 'radio', 'switch', 'combobox', 'listbox'].includes(c.getAttribute('role') || '')) {
       const control = renderControlState(ctx, c);
       if (control) { parts.push(control); continue; }
@@ -291,11 +301,8 @@ export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: nu
   ];
   // Forms can wrap an entire record, not just input controls.
   for (const child of form.childNodes) lines.push(...renderNode(ctx, child, depth));
-  // Inputs have no text nodes; retain their labels as in the original export.
-  for (const field of visibleFields.filter((field) => field.tag !== 'button')) {
-    const label = field.label || field.placeholder || field.aria || field.text || field.name || '(unnamed)';
-    lines.push(`${indent}- **${esc(ctx, label)}** (${field.type}${field.required ? ', required' : ''})`);
-  }
+  // Field metadata is already present in the technical appendix. Duplicating it
+  // in the main content obscures the live values and inflates quality metrics.
   lines.push(`${indent}<!-- AI: FORM END -->`, '');
   ctx.appendix.forms.push({ action, method, formName, visibleFields, hiddenFields });
   return lines;
@@ -619,7 +626,8 @@ export const renderButton = (
   const dp = ctx.state.dropdownPanelsByButtonId.get(did);
   // Tab with captured panel content.
   if (tp && opts.expandTabs) {
-    lines.push(`${pfx}[Tab Button: ${text}]`, '', `${pfx}<!-- AI: TAB PANEL START: ${text} -->`, '');
+    const active = ctx.state.initiallyActiveTabs.has(btn) ? ' | active' : '';
+    lines.push(`${pfx}[Tab Button: ${text}${active}]`, '', `${pfx}<!-- AI: TAB PANEL START: ${text} -->`, '');
     if (tp.lines && tp.lines.length) lines.push(...tp.lines);
     else if (tp.text) lines.push(tp.text);
     lines.push('', `${pfx}<!-- AI: TAB PANEL END: ${text} -->`, '');
@@ -645,12 +653,20 @@ export const renderButton = (
     lines.push(`${pfx}[CTA Button: ${esc(ctx, text)}](${eh})`);
     return lines;
   }
-  // Known tab button without captured panel — still label as Tab Button.
-  if (bid && ctx.state.knownTabButtonIds.has(bid)) {
-    lines.push(`${pfx}[Tab Button: ${text}]`);
+  // Known or explicitly declared tab without a captured panel.
+  if (!isInsideNonTabWidget(btn) &&
+      ((bid && ctx.state.knownTabButtonIds.has(bid)) ||
+       btn.getAttribute('role') === 'tab' ||
+       ['tab', 'pill'].includes(btn.getAttribute('data-bs-toggle') || btn.getAttribute('data-toggle') || ''))) {
+    const active = ctx.state.initiallyActiveTabs.has(btn) ? ' | active' : '';
+    lines.push(`${pfx}[Tab Button: ${text}${active}]`);
     return lines;
   }
-  lines.push(`${pfx}[Button: ${text}]`);
+  if (btn.hasAttribute('aria-pressed')) {
+    lines.push(`${pfx}[Toggle Button: ${text} | pressed:${btn.getAttribute('aria-pressed')}]`);
+  } else {
+    lines.push(`${pfx}[Button: ${text}]`);
+  }
   return lines;
 };
 
@@ -702,6 +718,17 @@ export const renderNode = (
     return lines;
   }
   const pfx = INDENT.repeat(depth);
+  if (isNativeSelectMirror(el)) return lines;
+  // A plain label is already included in its control's "**name**: state".
+  // Only suppress labels when the associated control is actually exported.
+  if (tag === 'LABEL') {
+    const label = el as HTMLLabelElement;
+    const target = label.control;
+    if (target && isContentVisible(target) && !label.querySelector('a[href],button,img,svg')) {
+      const field = renderControlState(ctx, target);
+      if (field) return label.contains(target) ? [`${pfx}${field}`] : lines;
+    }
+  }
   // Controls expose live properties (selectedOptions, checked, value), not textContent.
   // Render once, including on settings pages that have no enclosing <form>.
   const control = renderControlState(ctx, el);
@@ -945,7 +972,11 @@ export const renderNode = (
         }
       }
       if (text && href) {
-        lines.push(`${pfx}- [${esc(ctx, text)}](${href})`);
+        const isTabLink = el.getAttribute('role') === 'tab' ||
+          !!el.closest('.nav-tabs,[role="tablist"]') ||
+          ['tab', 'pill'].includes(el.getAttribute('data-bs-toggle') || el.getAttribute('data-toggle') || '');
+        const activeSuffix = isTabLink && ctx.state.initiallyActiveTabs.has(el) ? ' (active)' : '';
+        lines.push(`${pfx}- [${esc(ctx, text)}${activeSuffix}](${href})`);
         ctx.appendix.links++;
       } else if (href) {
         lines.push(`${pfx}- [link](${href})`);
