@@ -5,6 +5,7 @@
 
 import { runExtractor } from '~/lib/core/extractor';
 import { copyPageMarkdown } from '~/lib/copy-page';
+import { createVisibleProgress } from '~/lib/visible-progress';
 import {
   OPTIONS_GLOBAL_KEY,
   RUNNING_GLOBAL_KEY,
@@ -57,13 +58,31 @@ export default defineUnlistedScript(async () => {
   const { bridgeRun, copyToClipboard, ...options } = (g[OPTIONS_GLOBAL_KEY] ?? {}) as StagedOptions;
   delete g[OPTIONS_GLOBAL_KEY];
 
+  // Agent Bridge runs happen in background tabs; only a user's own extraction
+  // gets an on-page notice. A site that disallows DOM injection still extracts.
+  let visible: ReturnType<typeof createVisibleProgress> = null;
+  if (!bridgeRun) {
+    try { visible = createVisibleProgress(); } catch { /* Optional UI only. */ }
+  }
+
   try {
     const result = await runExtractor(options, (step, message, level) => {
       send({ type: 'PAGE2AI_PROGRESS', step, message, level: level ?? 'info' });
+      visible?.update(step, message, level ?? 'info');
     });
     // The bridge takes only the result of the run it started (T178).
+    if (copyToClipboard && result.status === 'ok' && result.markdown) visible?.copying();
     const copied = copyToClipboard ? result.status === 'ok' && !!result.markdown && await copyPageMarkdown(result.markdown) : undefined;
     send({ type: 'PAGE2AI_RESULT', result, ...(bridgeRun ? { bridgeRun } : {}), ...(copied !== undefined ? { copied } : {}) });
+    const ok = result.status === 'ok' && !!result.markdown && copied !== false;
+    visible?.finish(ok, result.status !== 'ok'
+      ? 'Извлечение завершилось с ошибкой. Проверьте результат в расширении.'
+      : copied === false ? 'Не удалось скопировать текст. Откройте окно расширения.'
+        : copied === true ? 'Markdown скопирован в буфер обмена.'
+          : 'Результат готов в окне расширения.');
+  } catch (error) {
+    visible?.finish(false, error instanceof Error ? error.message : String(error));
+    throw error;
   } finally {
     g[RUNNING_GLOBAL_KEY] = false;
   }

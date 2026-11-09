@@ -38,6 +38,7 @@ import {
   shouldSkipImage,
 } from './dom';
 import type { ExtractContext, FormFieldRecord, RenderOptions } from '../types';
+import { renderControlState } from './form-controls';
 
 type ResolvedRenderOptions = Required<RenderOptions>;
 
@@ -114,6 +115,11 @@ export const renderInlineChildren = (
     if (isSkippable(c, config)) continue;
     if (!config.includeHiddenMeaningfulText && !isContentVisible(c)) continue;
     const tag = c.tagName;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag) || ['checkbox', 'radio', 'switch', 'combobox', 'listbox'].includes(c.getAttribute('role') || '')) {
+      const control = renderControlState(ctx, c);
+      if (control) { parts.push(control); continue; }
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) continue;
+    }
     if (tag === 'BR') {
       parts.push('\n');
       continue;
@@ -696,6 +702,12 @@ export const renderNode = (
     return lines;
   }
   const pfx = INDENT.repeat(depth);
+  // Controls expose live properties (selectedOptions, checked, value), not textContent.
+  // Render once, including on settings pages that have no enclosing <form>.
+  const control = renderControlState(ctx, el);
+  if (control) return [`${pfx}${control}`];
+  // Never print all option labels as though they were the chosen value.
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'OPTION', 'OPTGROUP'].includes(tag)) return lines;
   const importanceNote = getElementImportanceNote(ctx, el);
   const ariaHiddenNote = getAriaHiddenVisualNote(ctx, el);
   const stepNote = getStepNumberNote(ctx, el);

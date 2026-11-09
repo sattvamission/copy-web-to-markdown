@@ -21,6 +21,16 @@ try{
  await page.bringToFront();
  const ack=await driver.evaluate(id=>chrome.runtime.sendMessage({type:'PAGE2AI_EXTRACT',tabId:id,options:{profile:'auto'},copyToClipboard:true}),tabId);
  assert.equal(ack?.ok,true,JSON.stringify(ack));
+ // The visible notice belongs to the page, is top-centered, and never blocks clicks.
+ await page.waitForSelector('[data-page2ai-progress-host]',{timeout:5000});
+ const notice=await page.$eval('[data-page2ai-progress-host]',el=>{
+  const rect=el.getBoundingClientRect();
+  return {center:rect.left+rect.width/2,viewport:innerWidth/2,top:rect.top,events:getComputedStyle(el).pointerEvents,text:el.shadowRoot?.querySelector('[role="status"]')?.textContent};
+ });
+ assert.ok(Math.abs(notice.center-notice.viewport)<2,JSON.stringify(notice));
+ assert.ok(notice.top>=0&&notice.top<65,JSON.stringify(notice));
+ assert.equal(notice.events,'none');
+ assert.ok(notice.text?.includes('Копирование страницы')||notice.text?.includes('Готово'),JSON.stringify(notice));
  const deadline=Date.now()+30000;
  let badge='';
  while(Date.now()<deadline){badge=await sw.evaluate(id=>chrome.action.getBadgeText({tabId:id}),tabId);if(badge==='✓'||badge==='!')break;await new Promise(r=>setTimeout(r,200));}

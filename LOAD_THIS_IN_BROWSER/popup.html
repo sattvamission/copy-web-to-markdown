@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- This title becomes the action's default_title (tooltip). -->
+    <title>Page2AI — Extract as Markdown</title>
+    <script type="module" crossorigin src="/chunks/popup-C4HO8kkU.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/popup-DWs33pti.css">
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div class="brand">
+          <span class="logo" aria-hidden="true">M↓</span>
+          <h1>Page2AI</h1>
+          <span class="version" id="version"></span>
+        </div>
+        <div class="page-host" id="page-host" title=""></div>
+      </header>
+
+      <section class="controls">
+        <label class="field">
+          <span class="field-label">Profile</span>
+          <select id="profile">
+            <option value="auto" selected>Auto-detect</option>
+            <option value="docs">Docs</option>
+            <option value="marketing">Marketing</option>
+            <option value="research">Research / Article</option>
+            <option value="wordpress-marketing">WordPress</option>
+            <option value="dashboard">Dashboard / App</option>
+          </select>
+        </label>
+        <button id="extract" class="btn primary">Extract Markdown</button>
+      </section>
+
+      <div class="shortcut-settings">
+        <span id="shortcut-label">Copy page shortcut</span>
+        <button id="configure-shortcut" class="btn small" type="button">Configure shortcut</button>
+      </div>
+
+      <div id="status" class="status" hidden></div>
+
+      <details id="log" class="log" hidden>
+        <summary>Progress log (<span id="log-count">0</span>)</summary>
+        <ul id="log-list"></ul>
+      </details>
+
+      <section id="result" class="result" hidden>
+        <div id="stats" class="stats"></div>
+        <div class="actions">
+          <button id="copy" class="btn primary">Copy</button>
+          <button id="download" class="btn">Download .md</button>
+        </div>
+        <details class="preview">
+          <summary>Preview</summary>
+          <textarea id="preview-text" readonly spellcheck="false"></textarea>
+        </details>
+      </section>
+      <footer class="footer">
+        <label class="bridge-toggle" title="Connect to @page2ai/mcp for AI agent extraction">
+          <input type="checkbox" id="bridge-toggle">
+          <span>Agent Bridge</span>
+        </label>
+        <span id="bridge-status" class="bridge-status"></span>
+      </footer>
+      <section id="bridge-panel" class="bridge-panel" hidden>
+        <p id="bridge-help" class="bridge-help"></p>
+        <div class="bridge-key-row">
+          <span class="bridge-key-name">PAGE2AI_BRIDGE_KEY</span>
+          <code id="bridge-key" class="bridge-key">••••••••••••</code>
+        </div>
+        <div class="bridge-key-actions">
+          <button id="bridge-key-show" class="btn small" type="button">Show</button>
+          <button id="bridge-key-copy" class="btn small" type="button">Copy key</button>
+          <button id="bridge-key-new" class="btn small" type="button">New key</button>
+        </div>
+        <p class="bridge-where">The MCP server must hold this key: in Claude Desktop, Page2AI’s setting
+          «Agent Bridge key»; in other clients, the environment variable PAGE2AI_BRIDGE_KEY (Claude Code:
+          -e PAGE2AI_BRIDGE_KEY=… in claude mcp add). Restart the client after pasting it. Whoever holds the key can open pages in this browser: keep it private.</p>
+      </section>
+    </main>
+  </body>
+</html>
