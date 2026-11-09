@@ -68,6 +68,52 @@ export const isDiscoverablyVisible = (el: Node | null | undefined): boolean => {
   return r.width > 0 && r.height > 0;
 };
 
+// The content export deliberately keeps opacity:0 and off-canvas DOM nodes:
+// these may be animation targets, or meaningful controls in a settings page.
+// Button markers must not imply such elements are visibly usable, though.
+// Conservatively describe *observable* visibility problems; never click,
+// scroll or mutate the page to decide. Ordinary below-the-fold controls are
+// not marked offscreen because they become visible with normal scrolling.
+export const getButtonVisibilityNote = (el: Element): string => {
+  if (!el.isConnected) return '';
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return 'invisible:zero-size';
+
+  let ancestor: Element | null = el;
+  while (ancestor) {
+    const style = getCachedComputedStyle(ancestor);
+    if (style.display === 'none' || style.visibility === 'hidden' || (ancestor as HTMLElement).hidden) {
+      return 'invisible:hidden';
+    }
+    if (Number(style.opacity) === 0) return 'invisible:opacity-0';
+    ancestor = ancestor.parentElement;
+  }
+
+  const style = getCachedComputedStyle(el);
+  if (
+    (style.position === 'absolute' || style.position === 'fixed') &&
+    (rect.right < -window.innerWidth || rect.bottom < -window.innerHeight)
+  ) return 'invisible:offscreen';
+
+  // A single center-point hit test is too fragile (icons, split buttons,
+  // floating labels). Mark occlusion only when *all* five inner sample points
+  // are intercepted. Restrict this to elements fully inside the viewport;
+  // off-viewport content is not evidence of overlap.
+  if (
+    rect.left >= 0 && rect.top >= 0 &&
+    rect.right <= window.innerWidth && rect.bottom <= window.innerHeight &&
+    rect.width > 1 && rect.height > 1
+  ) {
+    const points = [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]];
+    const covered = points.every(([x, y]) => {
+      const hit = document.elementFromPoint(rect.left + rect.width * x!, rect.top + rect.height * y!);
+      return hit !== null && hit !== el && !el.contains(hit);
+    });
+    if (covered) return 'obscured:overlapped';
+  }
+  return '';
+};
+
 export const ensureElementInViewport = async (el: Element | null | undefined): Promise<void> => {
   if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
   try {

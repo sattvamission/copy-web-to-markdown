@@ -1,11 +1,25 @@
 // Extract the live state of controls even when not wrapped in <form>.
 // DOM textContent shows every <option>, not the currently selected value.
 import type { ExtractContext } from '../types';
-import { getDirectLabelText } from './dom';
+import { getDirectLabelText, inertCopy } from './dom';
 import { cleanInline, escapeMd, sanitizeFormFieldValue } from './utils';
 
 const safeText = (ctx: ExtractContext, value: string): string =>
   escapeMd(cleanInline(value).slice(0, 3000), ctx.config.stripNoisyAttributesInLinkText);
+
+// Some plain HTML forms put an unlabeled checkbox next to a short text node,
+// e.g. <div><input type=checkbox> A checkbox</div>. Use that text only when
+// the wrapper has exactly this one control and no other elements or links.
+// Avoid associating arbitrary sibling descriptions or form-wide text.
+export const getAdjacentCheckboxCaption = (el: Element): string => {
+  if (el.tagName !== 'INPUT' || !['checkbox', 'radio'].includes((el as HTMLInputElement).type)) return '';
+  const parent = el.parentElement;
+  if (!parent || parent.tagName === 'LABEL' || parent.children.length !== 1 || parent.firstElementChild !== el) return '';
+  const text = cleanInline([...parent.childNodes]
+    .filter(node => node.nodeType === Node.TEXT_NODE)
+    .map(node => node.textContent || '').join(' '));
+  return text.length >= 2 && text.length <= 120 ? text : '';
+};
 
 const labelFor = (el: Element): string => {
   const direct = getDirectLabelText(el);
@@ -13,9 +27,32 @@ const labelFor = (el: Element): string => {
     .map(id => cleanInline(document.getElementById(id)?.textContent || '')).filter(Boolean).join(' ');
   const group = el.closest('.form-group, .form-field, .field, .control-group, [role="group"]');
   const groupLabel = group?.querySelector('label')?.textContent || '';
-  return cleanInline(direct || labelledBy || el.getAttribute('aria-label') ||
-    groupLabel || el.getAttribute('placeholder') || el.getAttribute('name') ||
+  const adjacentCaption = getAdjacentCheckboxCaption(el);
+  // WAI-ARIA checkbox/radio/switch controls are allowed to take their
+  // accessible name from their own child text (e.g. APG "All condiments").
+  // Avoid treating another nested interactive widget as the control's name.
+  const role = (el.getAttribute('role') || '').toLowerCase();
+  let roleName = '';
+  if (['checkbox', 'radio', 'switch'].includes(role) &&
+      !el.querySelector('button,input,select,textarea,[role="checkbox"],[role="radio"],[role="switch"]')) {
+    const safeCopy = inertCopy(el) as HTMLElement;
+    // Accessible name-from-content excludes presentational/aria-hidden
+    // descendants (e.g. both On and Off labels inside a W3C ARIA switch).
+    safeCopy.querySelectorAll('svg,script,style,template,[hidden],[aria-hidden="true"],[role="presentation"],[role="none"]')
+      .forEach(child => child.remove());
+    roleName = cleanInline(safeCopy.textContent || '');
+  }
+  const contentLabel = roleName.length <= 120 ? roleName : '';
+  const found = cleanInline(direct || labelledBy || el.getAttribute('aria-label') ||
+    adjacentCaption || contentLabel || groupLabel || el.getAttribute('placeholder') || el.getAttribute('name') ||
     el.getAttribute('id') || '');
+  if (found) return found;
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'input') {
+    const type = (el as HTMLInputElement).type || 'text';
+    return `${type === 'text' ? 'Text input' : type === 'checkbox' ? 'Checkbox' : type === 'radio' ? 'Radio' : type === 'file' ? 'File input' : type} (unlabeled)`;
+  }
+  return `${tag === 'textarea' ? 'Textarea' : tag === 'select' ? 'Select' : 'Control'} (unlabeled)`;
 };
 
 const secretField = (el: Element, label: string, type: string): boolean => {
@@ -76,9 +113,24 @@ export const renderControlState = (ctx: ExtractContext, el: Element): string | n
     if (checked === 'mixed' || checked === 'indeterminate') return format(ctx, label, 'indeterminate', disabled);
   }
   if (role === 'combobox' || role === 'listbox') {
-    const selected = el.querySelector('[role="option"][aria-selected="true"], [role="option"][data-state="checked"]');
-    const value = cleanInline(el.getAttribute('aria-valuetext') || selected?.textContent || '');
-    if (value) return format(ctx, label, value, disabled);
+    // Select-only ARIA comboboxes often put their listbox outside the trigger
+    // and connect it by aria-controls/aria-owns. The trigger's child text can
+    // contain a placeholder while the selected option lives in that popup.
+    const selectedSelector = '[role="option"][aria-selected="true"], [role="option"][data-state="checked"]';
+    const selected = [...el.querySelectorAll(selectedSelector)];
+    const root = el.getRootNode() as Document | ShadowRoot;
+    for (const id of (el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '').split(/\s+/).filter(Boolean)) {
+      const popup = root.getElementById?.(id);
+      if (popup && popup !== el && (popup.getAttribute('role') === 'listbox' || popup.querySelector('[role="option"]'))) {
+        selected.push(...popup.querySelectorAll(selectedSelector));
+      }
+    }
+    const options = [...new Set(selected)].map(option => cleanInline(option.textContent || '')).filter(Boolean);
+    const shown = role === 'combobox' ? cleanInline(el.textContent || '') : '';
+    const value = cleanInline(el.getAttribute('aria-valuetext') ||
+      (options.length ? options.join(', ') : shown || '(not selected)'));
+    const expanded = el.getAttribute('aria-expanded');
+    return format(ctx, label, value, disabled) + (expanded === null ? '' : ` (expanded:${expanded})`);
   }
   return null;
 };

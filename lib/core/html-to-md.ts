@@ -22,6 +22,7 @@ import {
   findEnclosingHref,
   findFirstImgInAnchor,
   getButtonFallbackLabel,
+  getButtonVisibilityNote,
   getCachedComputedStyle,
   getDirectLabelText,
   getMathTex,
@@ -39,7 +40,7 @@ import {
   shouldSkipImage,
 } from './dom';
 import type { ExtractContext, FormFieldRecord, RenderOptions } from '../types';
-import { isNativeSelectMirror, renderControlState } from './form-controls';
+import { getAdjacentCheckboxCaption, isNativeSelectMirror, renderControlState } from './form-controls';
 
 type ResolvedRenderOptions = Required<RenderOptions>;
 
@@ -103,6 +104,13 @@ export const renderInlineChildren = (
   skipTags?: Set<string>,
 ): string => {
   const { config } = ctx;
+  // A tiny wrapper consisting only of an unlabeled checkbox/radio and its
+  // adjacent caption is one semantic field, not two independent text blocks.
+  const inlineControl = el.children.length === 1 ? el.firstElementChild : null;
+  if (inlineControl && getAdjacentCheckboxCaption(inlineControl)) {
+    const rendered = renderControlState(ctx, inlineControl);
+    if (rendered) return rendered;
+  }
   const parts: string[] = [];
   for (const child of el.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) {
@@ -236,10 +244,12 @@ export const renderInlineChildren = (
       c.getAttribute('role') === 'combobox'
     ) {
       const t = getButtonFallbackLabel(c);
+      const vis = getButtonVisibilityNote(c);
+      const note = vis ? ` | ${vis}` : '';
       const eh = findEnclosingHref(c);
       if (eh && t) parts.push(`[CTA Button: ${esc(ctx, t)}](${eh})`);
-      else if (isDropdownButton(c)) parts.push(`[Dropdown Button: ${t}]`);
-      else parts.push(`[Button: ${t}]`);
+      else if (isDropdownButton(c)) parts.push(`[Dropdown Button: ${t}${note}]`);
+      else parts.push(`[Button: ${t}${note}]`);
       continue;
     }
     if (INLINE_FORMATTING_TAGS.has(tag)) {
@@ -620,6 +630,8 @@ export const renderButton = (
   const lines: string[] = [];
   const pfx = INDENT.repeat(depth);
   const text = getButtonFallbackLabel(btn);
+  const visibility = getButtonVisibilityNote(btn);
+  const visNote = visibility ? ` | ${visibility}` : '';
   const bid = btn.dataset.aiExporterButtonId || '';
   const did = btn.dataset.aiExporterDropdownId || '';
   const tp = ctx.state.tabPanelsByButtonId.get(bid);
@@ -627,7 +639,7 @@ export const renderButton = (
   // Tab with captured panel content.
   if (tp && opts.expandTabs) {
     const active = ctx.state.initiallyActiveTabs.has(btn) ? ' | active' : '';
-    lines.push(`${pfx}[Tab Button: ${text}${active}]`, '', `${pfx}<!-- AI: TAB PANEL START: ${text} -->`, '');
+    lines.push(`${pfx}[Tab Button: ${text}${active}${visNote}]`, '', `${pfx}<!-- AI: TAB PANEL START: ${text} -->`, '');
     if (tp.lines && tp.lines.length) lines.push(...tp.lines);
     else if (tp.text) lines.push(tp.text);
     lines.push('', `${pfx}<!-- AI: TAB PANEL END: ${text} -->`, '');
@@ -638,7 +650,7 @@ export const renderButton = (
     const exp = btn.getAttribute('aria-expanded');
     const pop = btn.getAttribute('aria-haspopup') || 'menu';
     lines.push(
-      `${pfx}[Dropdown Button: ${text} | popup:${pop}${exp !== null ? ` | expanded:${exp}` : ''}]`,
+      `${pfx}[Dropdown Button: ${text} | popup:${pop}${exp !== null ? ` | expanded:${exp}` : ''}${visNote}]`,
     );
     if (dp && opts.expandDropdowns) {
       lines.push('', `${pfx}<!-- AI: DROPDOWN PANEL START: ${text} -->`, '');
@@ -659,13 +671,13 @@ export const renderButton = (
        btn.getAttribute('role') === 'tab' ||
        ['tab', 'pill'].includes(btn.getAttribute('data-bs-toggle') || btn.getAttribute('data-toggle') || ''))) {
     const active = ctx.state.initiallyActiveTabs.has(btn) ? ' | active' : '';
-    lines.push(`${pfx}[Tab Button: ${text}${active}]`);
+    lines.push(`${pfx}[Tab Button: ${text}${active}${visNote}]`);
     return lines;
   }
   if (btn.hasAttribute('aria-pressed')) {
-    lines.push(`${pfx}[Toggle Button: ${text} | pressed:${btn.getAttribute('aria-pressed')}]`);
+    lines.push(`${pfx}[Toggle Button: ${text} | pressed:${btn.getAttribute('aria-pressed')}${visNote}]`);
   } else {
-    lines.push(`${pfx}[Button: ${text}]`);
+    lines.push(`${pfx}[Button: ${text}${visNote}]`);
   }
   return lines;
 };
@@ -719,6 +731,11 @@ export const renderNode = (
   }
   const pfx = INDENT.repeat(depth);
   if (isNativeSelectMirror(el)) return lines;
+  const adjacentControl = el.children.length === 1 ? el.firstElementChild : null;
+  if (adjacentControl && getAdjacentCheckboxCaption(adjacentControl)) {
+    const rendered = renderControlState(ctx, adjacentControl);
+    if (rendered) return [`${pfx}${rendered}`];
+  }
   // A plain label is already included in its control's "**name**: state".
   // Only suppress labels when the associated control is actually exported.
   if (tag === 'LABEL') {
