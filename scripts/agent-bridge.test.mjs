@@ -78,6 +78,11 @@ const filesCall = () => calls.find((c) => c.op === 'files');
 const stagedRun = () => calls.find((c) => c.op === 'func')?.args?.[1]?.bridgeRun;
 const RESULT = { markdown: '# Public page\n\nThe page text.', filename: 'public-page.md', status: 'ok' };
 
+// A malformed request must not open a tab that has no cleanup timer.
+await client.handleConvert({ type: 'convert', id: 'missing-options', url: 'https://public.example/start' });
+check('missing bridge options rejected before opening a tab',
+  calls.length === 0 && sent.length === 1 && sent[0].type === 'error' && sent[0].id === 'missing-options');
+
 // The server normally caps timeouts. Enforce that limit even with malformed input.
 const realTimeout = globalThis.setTimeout;
 const delays = [];

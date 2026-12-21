@@ -508,6 +508,14 @@ export class BridgeClient {
   }
 
   private async handleConvert(req: ConvertRequest): Promise<void> {
+    if (!req.options || typeof req.options !== 'object' || Array.isArray(req.options)) {
+      this.sendError(req.id, 'EXTRACTION_FAILED', 'Missing or invalid conversion options');
+      return;
+    }
+    // Apply the bridge's 5–60 s limit before opening a tab, even for malformed requests.
+    const requestedMs = Number.isFinite(req.options.timeoutMs) ? Math.max(5_000, req.options.timeoutMs) : 15_000;
+    const timeoutMs = requestedMs > 60_000 ? 60_000 : requestedMs;
+
     const refused = await this.refusal(req.url);
     if (refused) {
       this.sendError(req.id, refused.code, refused.message);
@@ -527,11 +535,6 @@ export class BridgeClient {
         `Failed to create tab: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
-    // Keep the bridge's 5–60 s contract even if the local peer sends a bad value.
-    let timeoutMs = req.options.timeoutMs;
-    if (!Number.isFinite(timeoutMs)) timeoutMs = 15_000;
-    if (timeoutMs < 5_000) timeoutMs = 5_000;
-    if (timeoutMs > 60_000) timeoutMs = 60_000;
 
     const timer = setTimeout(() => {
       this.pending.delete(tabId);
