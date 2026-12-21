@@ -1,49 +1,55 @@
 # Copy Web to Markdown
 
-Copy the current web page as Markdown, including the controls you need to ask an AI assistant **“Which button should I press next?”**
+[![Latest release](https://img.shields.io/github/v/release/sattvamission/copy-web-to-markdown)](https://github.com/sattvamission/copy-web-to-markdown/releases/latest)
+[![CI](https://github.com/sattvamission/copy-web-to-markdown/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sattvamission/copy-web-to-markdown/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Download the extension ZIP](https://github.com/sattvamission/copy-web-to-markdown/releases/latest/download/copy-web-to-markdown.zip) · [Установка на русском](#установка) · [Privacy](PRIVACY.md) · [MIT license](LICENSE)
+Press **Alt+C** to copy a web page as Markdown in Chrome or Yandex Browser. Paste it into a chat or a note. Along with headings, links and tables, the extension captures button names, selected options and form states.
+
+**[Download the extension ZIP](https://github.com/sattvamission/copy-web-to-markdown/releases/latest/download/copy-web-to-markdown.zip)** · [Install](#install) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/popup-dark.png">
-  <img src="assets/popup-light.png" width="368" alt="Copy Web to Markdown popup with automatic profile selection, optional images and the Copy as Markdown button">
+  <img src="assets/popup-light.png" width="368" alt="The extension popup with Auto-detect selected, Include images unchecked and the Copy as Markdown button">
 </picture>
 
 ## Install
 
-1. Download the ZIP above and extract it to a folder you can keep.
+1. Download the [extension ZIP](https://github.com/sattvamission/copy-web-to-markdown/releases/latest/download/copy-web-to-markdown.zip) and extract it to a folder you can keep.
 2. Open `chrome://extensions` in Chrome or `browser://extensions` in Yandex Browser. Turn on **Developer mode**.
-3. Choose **Load unpacked** and select the extracted folder containing `manifest.json`.
+3. Click **Load unpacked** and select the extracted folder containing `manifest.json`. If you downloaded the source code, select `LOAD_THIS_IN_BROWSER` inside it.
 
-If you downloaded the entire source tree, select its `LOAD_THIS_IN_BROWSER` folder. To update, replace the files in the same folder and click **Reload** on the extension card. Unpacked installations require manual updates.
+To update an unpacked installation, replace the files in the same folder and click **Reload** on the extension card.
 
-## Copy a page
+## Ask about a website
 
-- Press **Alt+C** to copy Markdown immediately.
-- Click the extension icon or press **Alt+Shift+M** to choose a profile, include images, preview the result or save a `.md` file.
-- Leave **Auto-detect** selected for most pages. Try **Dashboard / App** for a settings screen. The text can include button names, checkboxes, selected options, tabs and disabled controls alongside headings, links, lists and tables.
+Click the extension icon or press **Alt+Shift+M**. Leave **Auto-detect** selected for most pages. For a settings screen, try **Dashboard / App**. Click **Copy as Markdown**, review the preview, then paste the result into your chat.
 
-**Include images** adds up to 12 readable illustrations from the main content in one PNG alongside the Markdown. The receiving app chooses which clipboard formats to use. Some chats paste only the picture or only the text. If needed, paste the picture first, then press **Alt+C** and paste the text. The downloaded file contains Markdown only.
+For example, you can ask *“Which controls can I use, and why can’t I submit this form?”* A short excerpt might look like this.
 
-A text export describes the interface, including some loaded content behind expandable sections. It does not show exact screen positions. Sign-in screens, browser pages, cross-origin frames and parts of a page that have not loaded may be incomplete or unavailable.
+```markdown
+**Notifications**: checked
+[Dropdown Button: More | popup:menu | expanded:false]
+[Button: Submit | type:submit | disabled]
+```
 
-## Before sharing
+The Markdown describes controls and their states. It cannot tell you their exact screen coordinates or always explain why a control is disabled. Browser pages, embedded frames from other sites and content that has yet to load may be unavailable.
 
-Normal copying runs in your browser. A page may load more content during capture. **Check the preview** for private text, addresses, form values and links before sharing. Check pasted images too. The optional **Agent Bridge** connects to a local Page2AI MCP server and can open pages using your signed-in session. It is off by default. [Read about site access and data handling](PRIVACY.md).
+## Include images
 
-## Установка
+Check **Include images** before clicking **Copy as Markdown**. The clipboard receives the Markdown and one PNG containing up to 12 readable illustrations. If no images are available, the extension still copies the text.
 
-1. [Скачайте ZIP](https://github.com/sattvamission/copy-web-to-markdown/releases/latest/download/copy-web-to-markdown.zip) и распакуйте в постоянную папку.
-2. Откройте `browser://extensions` в Яндекс Браузере или `chrome://extensions` в Chrome. Включите режим разработчика.
-3. Нажмите **Загрузить распакованное расширение** и выберите папку с `manifest.json`. Для обновления замените файлы в той же папке и нажмите **Перезагрузить** на карточке расширения.
+Some chats accept only one clipboard format at a time. If only the image appears, press **Alt+C** on the original page and paste the text separately. **Download .md** saves Markdown only.
 
-**Alt+C** сразу копирует Markdown. **Alt+Shift+M** открывает окно расширения. Включите **С картинками**, чтобы добавить до 12 иллюстраций одним PNG. Некоторые чаты принимают только один формат за раз. В этом случае сначала вставьте картинку, затем скопируйте текст через **Alt+C** и вставьте его отдельно.
+## Before you share
 
-Для вопроса «Куда нажать?» попробуйте профиль **Интерфейс сайта**. В результате могут быть названия кнопок, их доступность, состояния флажков и выбранные пункты. Проверьте текст и изображения перед отправкой, особенно на личных страницах.
+Copying runs in your browser. The page may load more content during capture. Review the text and images for private information, especially form values, links and collapsed sections.
+
+**Agent Bridge** is off by default. It connects to a local Page2AI MCP server and can open pages using your signed-in session. Read the [privacy guide](PRIVACY.md) for details about permissions and storage. [Report a security issue privately](SECURITY.md).
 
 ## Build and test
 
-Use Node.js 24 and a local Chrome for Testing installation. Set `CHROME_PATH` to the browser executable if needed.
+Use Node.js 24 and Chrome for Testing. Set `CHROME_PATH` to the browser executable if needed.
 
 ```sh
 npm ci
@@ -51,8 +57,10 @@ npm run package:local
 npm test
 ```
 
-`package:local` type-checks and builds the installable version. It also updates the legacy `Page2AI-Full-Copy` directory for existing users. The test build has broader permissions for automation. Only load the production build for daily browsing.
+`package:local` checks types and builds the installable extension in `LOAD_THIS_IN_BROWSER`. It also updates `Page2AI-Full-Copy` for existing users. The test build has broader permissions for automation. Use the production build for daily browsing.
+
+See [Contributing](CONTRIBUTING.md) to report a capture problem or submit a change.
 
 ## License and origin
 
-[MIT](LICENSE). Based on [Page2AI 1.7.0 by Igor Saevets](https://github.com/igorsaevets/page2ai-extension/tree/9f21e48). This independently maintained version adds full-page capture improvements, richer interface descriptions, the copy shortcut, optional clipboard images and a new popup. The Page2AI bridge protocol and its configuration key remain compatible.
+[MIT](LICENSE). Based on [Page2AI 1.7.0 by Igor Saevets](https://github.com/igorsaevets/page2ai-extension/tree/9f21e48). This independently maintained version adds full-page capture improvements, richer interface descriptions, the copy shortcut, optional clipboard images and a new popup. It preserves compatibility with the Page2AI bridge protocol and its configuration key.

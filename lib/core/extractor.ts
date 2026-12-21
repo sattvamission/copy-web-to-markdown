@@ -318,11 +318,8 @@ export const cleanupExporterAttributes = (ctx: ExtractContext): void => {
 
 // --- Frontmatter (Section 38) ---
 
-// Escape a YAML double-quoted scalar. Matches the historical rule of this
-// codebase: escape only `"` — control characters and `\` are passed through
-// unchanged so parsers that treat the value as JSON-string will still fail on
-// truly weird inputs, but callers normalise via cleanInline() first.
-const yq = (s: string): string => '"' + String(s).replace(/"/g, '\\"') + '"';
+// JSON string quoting is valid for YAML double-quoted scalars.
+const yq = (s: string): string => JSON.stringify(String(s));
 
 // Depth-limited scan of the JSON-LD graph for a scalar/name/url on a matching
 // key. Handles Person objects (author.name), arrays (creator[0].name), and
@@ -705,12 +702,12 @@ export const runExtractor = async (
           // include_frontmatter: false holds here too (an agent asked for none).
           ...(config.includeFrontmatter ? [
             '---',
-            `title: "${cleanInline(document.title).replace(/"/g, '\\"')}"`,
-            `source: "${location.href}"`,
+            `title: ${yq(cleanInline(document.title))}`,
+            `source: ${yq(location.href)}`,
             `captured_at: "${new Date().toISOString()}"`,
             `status: "fallback_export_after_crash"`,
-            `error_name: "${cleanInline(err?.name || 'UnknownError').replace(/"/g, '\\"')}"`,
-            `error_message: "${cleanInline(err?.message || String(error)).replace(/"/g, '\\"')}"`,
+            `error_name: ${yq(cleanInline(err?.name || 'UnknownError'))}`,
+            `error_message: ${yq(cleanInline(err?.message || String(error)))}`,
             '---',
             '',
           ] : []),

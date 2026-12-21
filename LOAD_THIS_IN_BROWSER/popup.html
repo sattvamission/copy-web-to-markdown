@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Copy Web to Markdown</title>
-    <script type="module" crossorigin src="/chunks/popup-BAB6dq32.js"></script>
+    <script type="module" crossorigin src="/chunks/popup-BSPTaVyB.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/popup-C26ADokX.css">
   </head>
   <body>
@@ -20,21 +20,21 @@
 
       <section class="controls">
         <label class="field">
-          <span data-ru="Профиль">Profile</span>
+          <span>Profile</span>
           <select id="profile">
-            <option value="auto" selected data-ru="Автоматически">Auto-detect</option>
-            <option value="docs" data-ru="Документация">Documentation</option>
-            <option value="marketing" data-ru="Маркетинг">Marketing</option>
-            <option value="research" data-ru="Статья">Research / Article</option>
+            <option value="auto" selected>Auto-detect</option>
+            <option value="docs">Documentation</option>
+            <option value="marketing">Marketing</option>
+            <option value="research">Research / Article</option>
             <option value="wordpress-marketing">WordPress</option>
-            <option value="dashboard" data-ru="Интерфейс сайта">Dashboard / App</option>
+            <option value="dashboard">Dashboard / App</option>
           </select>
         </label>
         <label class="image-option">
           <input type="checkbox" id="with-images" aria-describedby="image-hint">
           <span>
-            <span data-ru="С картинками">Include images</span>
-            <small id="image-hint" data-ru="До 12 картинок в одном PNG">Up to 12 images in one PNG</small>
+            <span>Include images</span>
+            <small id="image-hint">Up to 12 images in one PNG</small>
           </span>
         </label>
         <button id="extract" class="btn primary" type="button">
@@ -42,12 +42,12 @@
             <rect x="8" y="8" width="13" height="14" rx="2.5" />
             <path d="M15.5 5V4.5A2.5 2.5 0 0 0 13 2H5.5A2.5 2.5 0 0 0 3 4.5V13a2.5 2.5 0 0 0 2.5 2.5" stroke-linecap="round" />
           </svg>
-          <span id="extract-label" data-ru="Копировать в Markdown">Copy as Markdown</span>
+          <span id="extract-label">Copy as Markdown</span>
         </button>
         <div class="shortcut-settings">
-          <span data-ru="Только текст">Text only</span>
+          <span>Text only</span>
           <kbd id="shortcut-label"></kbd>
-          <button id="configure-shortcut" class="link" type="button" data-ru="Настроить клавиши">Edit shortcut</button>
+          <button id="configure-shortcut" class="link" type="button">Edit shortcut</button>
         </div>
       </section>
 
@@ -55,16 +55,16 @@
       <section id="result" class="result" hidden>
         <div id="stats" class="stats"></div>
         <div class="actions">
-          <button id="copy" class="btn" data-ru="Ещё раз">Copy again</button>
-          <button id="download" class="btn" data-ru="Скачать .md">Download .md</button>
+          <button id="copy" class="btn">Copy again</button>
+          <button id="download" class="btn">Download .md</button>
         </div>
         <details class="preview">
-          <summary data-ru="Предпросмотр">Preview</summary>
+          <summary>Preview</summary>
           <textarea id="preview-text" aria-label="Markdown" readonly spellcheck="false"></textarea>
         </details>
       </section>
       <details id="log" class="log" hidden>
-        <summary><span data-ru="Журнал">Progress log</span> (<span id="log-count">0</span>)</summary>
+        <summary><span>Progress log</span> (<span id="log-count">0</span>)</summary>
         <ul id="log-list"></ul>
       </details>
 

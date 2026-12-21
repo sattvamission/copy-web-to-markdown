@@ -356,7 +356,8 @@ export const resolveControlsTarget = (btn: Element): Element | null => {
   // id="tabpanel-python"), and getElementById always returns the first
   // match — so every group after the first captured group 1's panel and
   // its own content was lost as a "duplicate" (#11).
-  const eid = window.CSS && CSS.escape ? CSS.escape(controls) : controls.replace(/"/g, '\\"');
+  if (!window.CSS?.escape) return document.getElementById(controls);
+  const eid = CSS.escape(controls);
   let scoped: Element | null = null;
   let scope: Element | null = btn.parentElement;
   for (let i = 0; i < 5 && scope && !scoped; i++) {

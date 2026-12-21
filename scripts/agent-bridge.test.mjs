@@ -61,7 +61,7 @@ client.ws = { readyState: WebSocket.OPEN, send: (s) => sent.push(JSON.parse(s)),
 client.stage = 'open';
 
 let n = 0;
-const convert = async (landed, doc) => {
+const convert = async (landed, doc, timeoutMs = 15000) => {
   calls.length = 0;
   sent.length = 0;
   landedUrl = landed;
@@ -69,7 +69,7 @@ const convert = async (landed, doc) => {
   const id = `req-${++n}`;
   await client.handleConvert({
     type: 'convert', id, url: 'https://public.example/start',
-    options: { includeImages: true, includeFrontmatter: true, timeoutMs: 15000 },
+    options: { includeImages: true, includeFrontmatter: true, timeoutMs },
   });
   return id;
 };
@@ -77,6 +77,25 @@ const filesCall = () => calls.find((c) => c.op === 'files');
 // The run id the options call staged (T178); undefined on a build that stages none.
 const stagedRun = () => calls.find((c) => c.op === 'func')?.args?.[1]?.bridgeRun;
 const RESULT = { markdown: '# Public page\n\nThe page text.', filename: 'public-page.md', status: 'ok' };
+
+// The server normally caps timeouts. Enforce that limit even with malformed input.
+const realTimeout = globalThis.setTimeout;
+const delays = [];
+try {
+  globalThis.setTimeout = (fn, delay) => {
+    delays.push(delay);
+    return realTimeout(fn, delay);
+  };
+  for (const [requested, limit] of [[120000, 60000], ['invalid', 15000], [1000, 5000], [20000, 20000]]) {
+    delays.length = 0;
+    const url = 'https://public.example/start';
+    await convert(url, { frameId: 0, documentId: 'DOC-A', result: url }, requested);
+    client.onResult(TAB, RESULT, url, 'DOC-A', stagedRun());
+    check(`bridge deadlines for ${requested} ms`, delays[0] === limit + 5000 && delays[1] === Math.min(limit, 30000), delays.join(', '));
+  }
+} finally {
+  globalThis.setTimeout = realTimeout;
+}
 
 // ── 1. literals the server refuses are refused here too ───────────────────
 const BLOCKED = [

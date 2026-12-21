@@ -2,7 +2,7 @@
   "name": "copy-web-to-markdown",
   "description": "Copy a web page as Markdown, including headings, links, tables and controls. Optionally copy illustrations as a single PNG.",
   "private": true,
-  "version": "1.7.0-15",
+  "version": "1.7.0-16",
   "type": "module",
   "author": "sattvamission",
   "contributors": ["Igor Saevets"],

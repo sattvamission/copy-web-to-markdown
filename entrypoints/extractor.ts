@@ -61,9 +61,8 @@ export default defineUnlistedScript(async () => {
   // Agent Bridge runs happen in background tabs; only a user's own extraction
   // gets an on-page notice. A site that disallows DOM injection still extracts.
   let visible: ReturnType<typeof createVisibleProgress> = null;
-  const ru = browser.i18n.getUILanguage().startsWith('ru');
   if (!bridgeRun) {
-    try { visible = createVisibleProgress(ru); } catch { /* Optional UI only. */ }
+    try { visible = createVisibleProgress(); } catch { /* Optional UI only. */ }
   }
 
   try {
@@ -77,10 +76,10 @@ export default defineUnlistedScript(async () => {
     send({ type: 'PAGE2AI_RESULT', result, ...(bridgeRun ? { bridgeRun } : {}), ...(copied !== undefined ? { copied } : {}) });
     const ok = result.status === 'ok' && !!result.markdown && copied !== false;
     visible?.finish(ok, result.status !== 'ok'
-      ? (ru ? 'Извлечение завершилось с ошибкой. Проверьте результат в расширении.' : 'Extraction failed. Check the result in the popup.')
-      : copied === false ? (ru ? 'Не удалось скопировать текст. Откройте окно расширения.' : 'Could not copy text. Open the extension popup.')
-        : copied === true ? (ru ? 'Markdown скопирован в буфер обмена.' : 'Markdown copied to clipboard.')
-          : (ru ? 'Результат готов в окне расширения.' : 'The result is ready in the popup.'));
+      ? 'Extraction failed. Check the result in the popup.'
+      : copied === false ? 'Could not copy text. Open the extension popup.'
+        : copied === true ? 'Markdown copied to clipboard.'
+          : 'The result is ready in the popup.');
   } catch (error) {
     visible?.finish(false, error instanceof Error ? error.message : String(error));
     throw error;

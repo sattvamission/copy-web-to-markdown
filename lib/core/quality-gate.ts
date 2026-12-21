@@ -45,7 +45,7 @@ export interface QualityMetricsBlock {
 // comments and Markdown punctuation but keeps actual headings, data and code.
 const estimatedSemanticLength = (markdown: string): number =>
   markdown
-    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/(?:https?:\/\/|mailto:|tel:)[^\s)\]>]+/gi, '')
     .replace(/[!`*_#\[\]()|>]/g, '')
     .replace(/\s+/g, ' ')

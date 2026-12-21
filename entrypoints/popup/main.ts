@@ -59,13 +59,6 @@ const el = {
 };
 
 const MAX_LOG_ENTRIES = 300;
-const ru = browser.i18n.getUILanguage().startsWith('ru');
-if (ru) {
-  document.documentElement.lang = 'ru';
-  document.querySelectorAll<HTMLElement>('[data-ru]').forEach(node => {
-    node.textContent = node.dataset.ru!;
-  });
-}
 const extractLabel = $<HTMLSpanElement>('#extract-label');
 const copyLabel = extractLabel.textContent;
 
@@ -91,7 +84,7 @@ const setStatus = (text: string, tone: StatusTone = 'info'): void => {
 const setExtracting = (on: boolean): void => {
   extracting = on;
   el.extract.disabled = on;
-  extractLabel.textContent = on ? (ru ? 'Копирование…' : 'Copying…') : copyLabel;
+  extractLabel.textContent = on ? 'Copying…' : copyLabel;
 };
 
 const appendLog = (step: string, message: string, level: string): void => {
@@ -110,12 +103,10 @@ const formatChars = (n: number): string =>
   n >= 10_000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 
 const describeResult = (r: ExtractResult): string => {
-  const parts = ru
-    ? [`Профиль: ${r.profile}`, `${formatChars(r.markdown.length)} зн.`]
-    : [`profile: ${r.profile}`, `${formatChars(r.markdown.length)} chars`];
-  if (r.tabsCaptured) parts.push(`${r.tabsCaptured} ${ru ? 'вкл.' : 'tabs'}`);
-  if (r.dropdownsCaptured) parts.push(`${r.dropdownsCaptured} ${ru ? 'списков' : 'dropdowns'}`);
-  if (r.quality) parts.push(`${ru ? 'Качество' : 'Quality'}: ${r.quality.ratioStatus} (${r.quality.ratio.toFixed(2)})`);
+  const parts = [`profile: ${r.profile}`, `${formatChars(r.markdown.length)} chars`];
+  if (r.tabsCaptured) parts.push(`${r.tabsCaptured} tabs`);
+  if (r.dropdownsCaptured) parts.push(`${r.dropdownsCaptured} dropdowns`);
+  if (r.quality) parts.push(`Quality: ${r.quality.ratioStatus} (${r.quality.ratio.toFixed(2)})`);
   return parts.join(' · ');
 };
 
@@ -157,28 +148,26 @@ const showResult = (result: ExtractResult, opts: { fromCache?: boolean } = {}): 
     return;
   }
   if (opts.fromCache) {
-    setStatus(ru ? 'Предыдущая копия этой страницы' : 'Result from the previous extraction of this page', 'info');
+    setStatus('Result from the previous extraction of this page', 'info');
   }
 };
 
 const copyResult = async (markdown: string, automatic: boolean): Promise<void> => {
   const withImages = el.withImages.checked;
-  let warning = ru ? 'Не удалось добавить картинки' : 'Could not add images';
+  let warning = 'Could not add images';
   if (withImages && activeTabId != null) {
     el.copy.disabled = el.extract.disabled = el.withImages.disabled = true;
-    setStatus(ru ? 'Готовлю картинки…' : 'Preparing images…', 'busy');
+    setStatus('Preparing images…', 'busy');
     try {
       const sheet = await copyWithImages(activeTabId, activeTabUrl, markdown);
       if (sheet?.count) {
-        setStatus(ru
-          ? `Скопированы Markdown и картинки (${sheet.count} из ${sheet.total}) одним PNG`
-          : `Copied Markdown and ${sheet.count} of ${sheet.total} images in one PNG`,
+        setStatus(`Copied Markdown and ${sheet.count} of ${sheet.total} images in one PNG`,
           sheet.count === sheet.total ? 'ok' : 'warn');
         return;
       }
       if (sheet) warning = sheet.total
-        ? (ru ? 'Картинки недоступны для копирования' : 'Images unavailable')
-        : (ru ? 'Подходящих картинок нет' : 'No suitable images');
+        ? 'Images unavailable'
+        : 'No suitable images';
     } catch {
       // The page changed, the browser refused PNG, or the popup lost focus.
     } finally {
@@ -186,14 +175,14 @@ const copyResult = async (markdown: string, automatic: boolean): Promise<void> =
     }
   }
   const copied = await copyMarkdown(markdown);
-  if (withImages && copied) setStatus(`${warning}. ${ru ? "Скопирован только Markdown." : "Copied Markdown only."}`, 'warn');
+  if (withImages && copied) setStatus(`${warning}. Copied Markdown only.`, 'warn');
   else if (automatic) setStatus(
     copied
-      ? (ru ? 'Markdown скопирован в буфер обмена' : 'Markdown copied to clipboard')
-      : (ru ? 'Откройте предпросмотр и скопируйте текст вручную' : 'Open the preview to copy the text manually'),
+      ? 'Markdown copied to clipboard'
+      : 'Open the preview to copy the text manually',
     copied ? 'ok' : 'warn',
   );
-  else setStatus(copied ? (ru ? 'Скопировано' : 'Copied to clipboard') : (ru ? 'Скопируйте текст из предпросмотра' : 'Select the preview text manually'), copied ? 'ok' : 'error');
+  else setStatus(copied ? 'Copied to clipboard' : 'Select the preview text manually', copied ? 'ok' : 'error');
 };
 
 const onFreshResult = async (result: ExtractResult): Promise<void> => {
@@ -237,7 +226,7 @@ const startExtract = async (): Promise<void> => {
   el.logList.replaceChildren();
   el.logCount.textContent = '0';
   el.log.hidden = true;
-  setStatus(ru ? 'Подготовка страницы…' : 'Preparing page…', 'busy');
+  setStatus('Preparing page…', 'busy');
 
   const request: ExtractRequestMessage = {
     type: 'PAGE2AI_EXTRACT',
@@ -393,7 +382,7 @@ const init = async (): Promise<void> => {
     url: /YaBrowser\//i.test(navigator.userAgent) ? 'browser://tune' : 'chrome://extensions/shortcuts',
   }));
   const command = (await browser.commands.getAll()).find(command => command.name === 'copy-page');
-  el.shortcutLabel.textContent = command?.shortcut || (ru ? 'Не задано' : 'Unassigned');
+  el.shortcutLabel.textContent = command?.shortcut || 'Unassigned';
   el.extract.addEventListener('click', () => void startExtract());
   el.copy.addEventListener('click', async () => {
     if (!lastResult?.markdown) return;
@@ -403,7 +392,7 @@ const init = async (): Promise<void> => {
 
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) {
-    setStatus(ru ? 'Нет активной вкладки' : 'No active tab found', 'error');
+    setStatus('No active tab found', 'error');
     el.extract.disabled = true;
     return;
   }
@@ -418,7 +407,7 @@ const init = async (): Promise<void> => {
     }
   }
   if (isRestrictedUrl(activeTabUrl)) {
-    setStatus(ru ? 'Откройте обычную веб-страницу' : 'Open a web page to copy its contents', 'warn');
+    setStatus('Open a web page to copy its contents', 'warn');
     el.extract.disabled = true;
     return;
   }

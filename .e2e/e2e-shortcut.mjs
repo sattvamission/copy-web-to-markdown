@@ -5,7 +5,7 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 const server=createServer((req,res)=>{res.setHeader('content-type','text/html');res.end('<title>Shortcut test</title><main><h1>Shortcut test</h1><input id="editor" value="keep this selection"><details><summary>More</summary><p>FULL-PAGE-SHORTCUT-MARKER</p></details></main>')});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
- const browser=await puppeteer.launch({executablePath:[process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/google-chrome'].find(p=>p&&existsSync(p)),headless:true,pipe:true,enableExtensions:[path.resolve('.output/chrome-mv3-e2e')]});
+ const browser=await puppeteer.launch({executablePath:[process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/google-chrome'].find(p=>p&&existsSync(p)),headless:true,pipe:true,args:['--lang=ru-RU'],enableExtensions:[path.resolve('.output/chrome-mv3-e2e')]});
 try{
  const target=await browser.waitForTarget(t=>t.type()==='service_worker'&&t.url().includes('/background.js'));
  const sw=await target.worker();
@@ -30,8 +30,7 @@ try{
  assert.ok(Math.abs(notice.center-notice.viewport)<2,JSON.stringify(notice));
  assert.ok(notice.top>=0&&notice.top<65,JSON.stringify(notice));
  assert.equal(notice.events,'none');
- const ru=await sw.evaluate(()=>chrome.i18n.getUILanguage().startsWith('ru'));
- assert.ok(ru ? /Копирование страницы|Готово/.test(notice.text) : /Copying page|Page ready/.test(notice.text),JSON.stringify(notice));
+ assert.ok(/Copying page|Page ready/.test(notice.text),JSON.stringify(notice));
  const deadline=Date.now()+30000;
  let badge='';
  while(Date.now()<deadline){badge=await sw.evaluate(id=>chrome.action.getBadgeText({tabId:id}),tabId);if(badge==='✓'||badge==='!')break;await new Promise(r=>setTimeout(r,200));}

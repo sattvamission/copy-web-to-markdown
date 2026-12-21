@@ -76,7 +76,7 @@ async function launch(headless) {
     headless,
     pipe: true,
     enableExtensions: [EXT_PATH],
-    args: ['--no-first-run'],
+    args: ['--no-first-run', '--lang=ru-RU'],
   });
 }
 
@@ -149,7 +149,8 @@ try {
       name: chrome.runtime.getManifest().name,
       heading: document.querySelector('h1')?.textContent.trim(),
       action: document.querySelector('#extract')?.textContent.trim(),
-      ru: chrome.i18n.getUILanguage().startsWith('ru'),
+      lang: document.documentElement.lang,
+      images: document.querySelector('.image-option span > span')?.textContent.trim(),
       icon: icon?.naturalWidth,
       fits: document.documentElement.scrollWidth <= window.innerWidth,
     };
@@ -157,7 +158,8 @@ try {
   check('manifest and popup identify Copy Web to Markdown',
     identity.name === 'Copy Web to Markdown' && identity.heading === identity.name);
   check('popup icon loads and controls fit', identity.icon > 0 && identity.fits);
-  check('primary action names the clipboard format', identity.action === (identity.ru ? 'Копировать в Markdown' : 'Copy as Markdown'));
+  check('popup stays in English across browser locales', identity.lang === 'en' && identity.images === 'Include images');
+  check('primary action names the clipboard format', identity.action === 'Copy as Markdown');
 
   const host = await popup.$eval('#page-host', (n) => n.textContent);
   check('popup shows page host', host === '127.0.0.1', `host=${host}`);
@@ -175,7 +177,7 @@ try {
   const preview = await popup.$eval('#preview-text', (n) => n.value);
   const logCount = await popup.$eval('#log-count', (n) => Number(n.textContent));
 
-  check('stats mention docs profile', (stats ?? '').includes(identity.ru ? 'Профиль: docs' : 'profile: docs'), stats ?? '');
+  check('stats mention docs profile', (stats ?? '').includes('profile: docs'), stats ?? '');
   check('markdown preview has h1', preview.includes('# Getting Started'));
   check('normal Markdown omits debug branding', !/^extractor:/m.test(preview));
   check('markdown preview has fence', preview.includes('```'));
@@ -200,7 +202,7 @@ try {
   check('reopened popup recovers cached result', preview2.includes('# Getting Started'));
   check(
     'cached status says previous extraction',
-    (status2 ?? '').includes(identity.ru ? 'Предыдущая копия' : 'previous extraction'),
+    (status2 ?? '').includes('previous extraction'),
     status2 ?? '',
   );
   const shortcutLabel=await popup2.$eval('#shortcut-label',el=>el.textContent);
@@ -212,7 +214,7 @@ try {
     await popup2.click('#copy');
     await popup2.waitForFunction(() => ['ok','warn','error'].includes(document.querySelector('#status').dataset.tone));
     const report = await popup2.$eval('#status', el => el.textContent);
-    check('reports the missing image and two copied', report.includes(identity.ru ? '2 из 3' : '2 of 3'), report);
+    check('reports the missing image and two copied', report.includes('2 of 3'), report);
     await popup2.close();
     const rich = await paste(page);
     check('rich paste preserves Markdown', rich.text === preview);

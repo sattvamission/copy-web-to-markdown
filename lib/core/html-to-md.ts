@@ -373,7 +373,7 @@ export const renderTable = (ctx: ExtractContext, table: HTMLTableElement, depth:
   const rd = ar
     .map((tr) =>
       [...tr.querySelectorAll<HTMLElement>(':scope > th, :scope > td')].flatMap((c) => {
-        const text = renderInlineChildren(ctx, c).replace(/\|/g, '\\|').replace(/\n/g, '<br>');
+        const text = renderInlineChildren(ctx, c).replace(/[\\|]/g, '\\$&').replace(/\n/g, '<br>');
         const cs = Math.min(parseInt(c.getAttribute('colspan') || '1', 10) || 1, 20);
         const cells = [text];
         for (let i = 1; i < cs; i++) cells.push('');
@@ -653,7 +653,7 @@ export const renderCodeBlock = (ctx: ExtractContext, el: Element): string[] => {
   const fence = chooseCodeFence(text);
   const infoParts: string[] = [];
   if (meta.lang) infoParts.push(meta.lang);
-  if (meta.title) infoParts.push(`title="${meta.title.replace(/"/g, '\\"')}"`);
+  if (meta.title) infoParts.push(`title=${JSON.stringify(meta.title)}`);
   const info = infoParts.join(' ');
 
   const lines = ['', `${fence}${info}`];

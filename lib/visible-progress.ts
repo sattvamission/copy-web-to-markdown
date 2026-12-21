@@ -3,8 +3,8 @@
 // out of page-content and fallback captures. It never intercepts mouse input.
 type ProgressLevel = 'info' | 'ok' | 'warn' | 'error';
 
-export const createVisibleProgress = (ru: boolean) => {
-  const copying = ru ? 'Копирование страницы' : 'Copying page';
+export const createVisibleProgress = () => {
+  const copying = 'Copying page';
   const root = document.documentElement;
   if (!root) return null;
 
@@ -60,22 +60,22 @@ export const createVisibleProgress = (ru: boolean) => {
     title.textContent = heading;
     detail.textContent = description;
   };
-  set(copying, (ru ? 'Подготовка содержимого…' : 'Preparing content…'));
+  set(copying, 'Preparing content…');
 
   return {
     update(step: string, message: string, level: ProgressLevel) {
-      if (level === 'error') { set((ru ? 'Ошибка при извлечении' : 'Extraction failed'), message, 'error'); return; }
+      if (level === 'error') { set('Extraction failed', message, 'error'); return; }
       switch (step) {
-        case 'spa-wait': set(copying, (ru ? 'Ожидание загрузки содержимого…' : 'Waiting for the page to load…')); break;
-        case 'lazy-load': set(copying, (ru ? 'Загрузка скрытого содержимого…' : 'Loading deferred content…')); break;
-        case 'tabs': case 'dropdowns': set(copying, (ru ? 'Сбор вкладок и раскрывающихся разделов…' : 'Reading tabs and expandable sections…')); break;
-        case 'postprocess': case 'done': set(copying, (ru ? 'Обработка текста и Markdown…' : 'Formatting Markdown…')); break;
+        case 'spa-wait': set(copying, 'Waiting for the page to load…'); break;
+        case 'lazy-load': set(copying, 'Loading deferred content…'); break;
+        case 'tabs': case 'dropdowns': set(copying, 'Reading tabs and expandable sections…'); break;
+        case 'postprocess': case 'done': set(copying, 'Formatting Markdown…'); break;
         default: break; // Keep the current phase for diagnostic messages.
       }
     },
-    copying() { set(copying, (ru ? 'Сохранение текста в буфер обмена…' : 'Copying text to the clipboard…')); },
+    copying() { set(copying, 'Copying text to the clipboard…'); },
     finish(ok: boolean, description: string) {
-      set(ok ? (ru ? 'Готово — страница обработана' : 'Page ready') : (ru ? 'Не удалось скопировать страницу' : 'Could not copy the page'), description, ok ? 'ok' : 'error');
+      set(ok ? 'Page ready' : 'Could not copy the page', description, ok ? 'ok' : 'error');
       window.setTimeout(() => host.remove(), ok ? 3000 : 6500);
     },
     remove() { host.remove(); },

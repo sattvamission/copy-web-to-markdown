@@ -116,7 +116,7 @@ const protocolNumber = (p: unknown): number => Number(/^page2ai-bridge\/(\d+)$/.
  *  that had not rendered (measured on the extractor's output, T178). */
 const pageTextOf = (markdown: string): string => markdown
   .replace(/^---\n[\s\S]*?\n---\n/, '')
-  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/<!--[\s\S]*?-->/g, ' ')
   .replace(/^[ \t]*# .*$/m, '')
   .trim();
 
@@ -527,7 +527,11 @@ export class BridgeClient {
         `Failed to create tab: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
-    const timeoutMs = Math.max(req.options.timeoutMs ?? 15_000, 5_000);
+    // Keep the bridge's 5–60 s contract even if the local peer sends a bad value.
+    let timeoutMs = req.options.timeoutMs;
+    if (!Number.isFinite(timeoutMs)) timeoutMs = 15_000;
+    if (timeoutMs < 5_000) timeoutMs = 5_000;
+    if (timeoutMs > 60_000) timeoutMs = 60_000;
 
     const timer = setTimeout(() => {
       this.pending.delete(tabId);
@@ -626,7 +630,7 @@ export class BridgeClient {
       const deadline = setTimeout(() => {
         browser.tabs.onUpdated.removeListener(onUpdate);
         reject(new Error('Tab load timed out'));
-      }, Math.min(timeoutMs, 30_000));
+      }, timeoutMs > 30_000 ? 30_000 : timeoutMs);
 
       const done = (): void => {
         clearTimeout(deadline);

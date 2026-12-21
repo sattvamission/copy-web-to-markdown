@@ -14,7 +14,7 @@ body:
     id: version
     attributes:
       label: Extension version and browser
-      placeholder: Copy Web to Markdown 1.7.0.15, Chrome 139 / Firefox 141
+      placeholder: Copy Web to Markdown 1.7.0.16, Chrome 154
     validations:
       required: true
   - type: textarea

@@ -11,7 +11,8 @@ try {
   page.on('request', req => req.abort());
   const agent = readFileSync('.output/agent/page2ai-agent.fn.js', 'utf8');
   await page.setContent(
-    '<main><h1>Fidelity fixture</h1>' +
+    '<title>Files C:\\notes "today"</title><main><h1>Fidelity fixture</h1>' +
+    '<pre data-title="C:\\notes\\readme.txt"><code>sample code</code></pre>' +
     '<form><label for="sel">Dropdown (select)<select id="sel" name="my-select">' +
       '<option>Open this select menu</option><option selected>Two</option><option>Three</option></select></label>' +
     '<label for="on">Checked checkbox</label><input id="on" type="checkbox" checked>' +
@@ -43,7 +44,7 @@ try {
     '<div><a href="/same">Same link</a><a href="/same">Same link</a></div>' +
     '<table><thead><tr><th>Value</th></tr></thead><tbody>' +
     '<tr><td>Repeat row</td></tr><tr><td>Repeat row</td></tr><tr><td>Repeat row</td></tr>' +
-    '</tbody></table>' +
+    '<tr><td>Path C:\\|folder</td></tr></tbody></table>' +
     '<div role="tablist"><button role="tab" aria-selected="true" aria-controls="one">Alpha</button>' +
     '<button role="tab" aria-selected="false" aria-controls="two">Beta</button></div>' +
     '<div id="one" role="tabpanel">This is panel one</div>' +
@@ -65,6 +66,9 @@ try {
   const result = await page.evaluate('(' + agent + ')({overrides:{lazyLoadMode:"none",extractTabs:false,spaReadinessMode:"off",qualityCheckEnabled:false}})');
   assert.equal(result.status, 'ok', JSON.stringify(result.error));
   const md = result.markdown;
+  assert.ok(md.includes('title: ' + JSON.stringify('Files C:\\notes "today"')), 'frontmatter preserves paths and quotes');
+  assert.ok(md.includes('title=' + JSON.stringify('C:\\notes\\readme.txt')), 'code titles preserve file paths');
+  assert.ok(md.includes('Path C:' + '\\'.repeat(3) + '|folder'), 'table cells escape backslashes before pipes');
   const main = md.split('<!-- AI: PAGE CONTENT END -->')[0];
   assert.match(main, /\*\*Dropdown \(select\)\*\*: Two/);
   assert.ok(!main.includes('Dropdown (select) Open this select menu'), 'options must not contaminate the label');

@@ -1,4 +1,4 @@
-import { cleanInline } from './utils';
+import { cleanInline, escapeMd } from './utils';
 import { collectAnchorText, inertCopy } from './dom';
 
 export const amazonProductRoot = (): HTMLElement | null =>
@@ -72,5 +72,5 @@ export const missingAmazonImageDescriptions = (markdown: string): string[] => {
     }
   });
   if (!descriptions.size) return [];
-  return ['', '## Product image descriptions', '', ...[...descriptions].map(([alt, src]) => src ? `![${alt.replace(/[\[\]]/g, '\\$&')}](${src})` : alt), ''];
+  return ['', '## Product image descriptions', '', ...[...descriptions].map(([alt, src]) => src ? `![${escapeMd(alt)}](${src})` : alt), ''];
 };
