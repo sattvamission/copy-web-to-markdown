@@ -1,15 +1,7 @@
 # Support
 
-## How to get help
+See the [installation and usage guide](README.md) for unpacked installation, updates, shortcuts and images.
 
-Please search existing [issues](https://github.com/igorsaevets/page2ai-extension/issues) before creating new ones.
+For a reproducible problem, [open an issue](https://github.com/sattvamission/copy-web-to-markdown/issues/new/choose). Include your browser, extension version, profile and a public example. Avoid pasting private pages or logs with personal information.
 
-- Review the [README](./README.md) for getting started
-- Open a [GitHub issue](https://github.com/igorsaevets/page2ai-extension/issues/new) for bug reports and feature requests
-## Security issues
-
-Please report security vulnerabilities privately. See [SECURITY.md](./SECURITY.md) for details.
-
-## Project status
-
-This project is under active development and maintained by [Igor Saevets](https://igorsaevets.com).
+For vulnerabilities, follow the [security policy](SECURITY.md).

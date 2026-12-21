@@ -187,7 +187,7 @@ export default defineBackground(() => {
       void browser.storage.session.set({ [resultCacheKey(tabId)]: cached });
       void browser.action.setBadgeBackgroundColor({ tabId, color: msg.copied === false ? '#dc2626' : '#16a34a' });
       void browser.action.setBadgeText({ tabId, text: msg.copied === false ? '!' : '✓' });
-      if (msg.copied !== undefined) void browser.action.setTitle({ tabId, title: msg.copied ? 'Full page copied as Markdown' : 'Copy failed — open Page2AI and use Copy' });
+      if (msg.copied !== undefined) void browser.action.setTitle({ tabId, title: msg.copied ? 'Full page copied as Markdown' : 'Copy failed. Open Copy Web to Markdown and try again.' });
     }
 
     if (msg?.type === 'PAGE2AI_PROGRESS' && msg.step === STEP_INJECT_ERROR) {

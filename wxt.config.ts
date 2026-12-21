@@ -4,14 +4,10 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   manifestVersion: 3,
   manifest: ({ mode, browser }) => ({
-    name: 'Page2AI — Full Copy (local fix)',
-    version: '1.7.0.14',
-    description: 'Convert any webpage to clean, AI-ready Markdown. 100% local, open source.',
-    // Chrome accepts the MV3 object form; Mozilla's validator rejects it outright
-    // ("MANIFEST_FIELD_INVALID: /author must be string"), so Firefox gets a string.
-    // Caught by `web-ext lint` before the AMO upload, not by AMO after it.
-    author: browser === 'firefox' ? 'Igor Saevets' : { email: 'support@igorsaevets.com' },
-    homepage_url: 'https://github.com/igorsaevets/page2ai-extension',
+    name: 'Copy Web to Markdown',
+    version: '1.7.0.15',
+    description: 'Copy a web page as Markdown, including headings, links, tables and controls. Optionally copy illustrations as a single PNG.',
+    homepage_url: 'https://github.com/sattvamission/copy-web-to-markdown',
     // alarms: the Agent Bridge retries a server started later every 30 s; a setTimeout
     // dies with the service worker. No install warning (Chrome permissions list).
     permissions: ['activeTab', 'scripting', 'clipboardWrite', 'storage', 'alarms'],
@@ -35,14 +31,14 @@ export default defineConfig({
       },
     },
     action: {
-      default_title: 'Page2AI — Extract as Markdown',
+      default_title: 'Copy Web to Markdown',
     },
     // Firefox-only: stable extension ID, min supported Firefox, zero data collection
     // declaration. Required for AMO submission (Nov 3 2025+ policy).
     ...(browser === 'firefox' && {
       browser_specific_settings: {
         gecko: {
-          id: 'page2ai@igorsaevets.com',
+          id: 'copy-web-to-markdown@sattvamission.github.io',
           // 140.0, not 128.0: `data_collection_permissions` landed in Firefox 140
           // (Android 142). Declaring 128 makes the manifest claim support on versions
           // that ignore the key, which `web-ext lint` flags as

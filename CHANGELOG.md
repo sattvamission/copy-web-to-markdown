@@ -1,6 +1,20 @@
 # Changelog
 
-All notable changes to Page2AI are documented here.
+## 1.7.0.15 — 2026-12-21
+
+- Renamed the extension to Copy Web to Markdown and introduced the blue two-page icon.
+- Updated the popup with a prominent copy action, English and Russian controls, and light and dark themes.
+- Preserved the Markdown shortcut, image option, interface descriptions and compatibility with the Page2AI bridge.
+
+## 1.7.0.1–1.7.0.14
+
+- Expanded capture for collapsed sections, form state, ARIA controls and product pages.
+- Added Alt+C, Markdown preview and optional images on the clipboard.
+- Preserved jQuery UI panel text and restored scroll position after capture.
+
+## Original Page2AI history
+
+The following release notes belong to the upstream project.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 

@@ -101,16 +101,16 @@ function build(version = VERSION, edit = (files) => files) {
   return dir;
 }
 // A fake GitHub: the tag's release holds `assets` ({name: content}) and is the latest release.
-function github({ release = true, assets = { [ZIP]: 'zip bytes' }, immutable = false } = {}) {
+function github({ tag = TAG, release = true, assets = { [ZIP]: 'zip bytes' }, immutable = false } = {}) {
   const root = join(work, `gh-${++n}`);
   if (release) {
-    mkdirSync(join(root, 'releases', TAG, 'assets'), { recursive: true });
-    for (const [name, text] of Object.entries(assets)) writeFileSync(join(root, 'releases', TAG, 'assets', name), text);
-    if (immutable) writeFileSync(join(root, 'releases', TAG, 'immutable'), '');
+    mkdirSync(join(root, 'releases', tag, 'assets'), { recursive: true });
+    for (const [name, text] of Object.entries(assets)) writeFileSync(join(root, 'releases', tag, 'assets', name), text);
+    if (immutable) writeFileSync(join(root, 'releases', tag, 'immutable'), '');
   } else {
     mkdirSync(root);
   }
-  writeFileSync(join(root, 'latest'), TAG);
+  writeFileSync(join(root, 'latest'), tag);
   return root;
 }
 function run(args, root, extra = {}) {
@@ -170,6 +170,20 @@ console.log('check');
 }
 
 console.log('attach');
+{
+  const tag = 'v1.7.0.15';
+  const version = '1.7.0-15+abc1234';
+  const dir = build(version);
+  const local = run(['check', dir, version]);
+  check('a numeric extension revision passes the checksum check', local.code === 0, local.out);
+  const gh = github({ tag });
+  const wrong = run(['attach', 'v1.7.0.16', dir, version], gh);
+  check('a different extension revision is refused before any call',
+    wrong.code === 1 && wrong.calls.length === 0 && /is not a build of/.test(wrong.out), wrong.out);
+  const r = run(['attach', tag, dir, version], gh);
+  check('the fourth tag component matches the numeric package revision',
+    r.code === 0 && r.uploads.length === 1 && /attach: OK/.test(r.out), r.out);
+}
 {
   const dir = build();
   const gh = github();

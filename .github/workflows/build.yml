@@ -48,7 +48,7 @@ jobs:
       - name: Locate zip artifact
         id: zip
         run: |
-          ZIP_PATH=$(ls .output/page2ai-extension-*-chrome.zip 2>/dev/null | head -n 1)
+          ZIP_PATH=$(ls .output/copy-web-to-markdown-*-chrome.zip 2>/dev/null | head -n 1)
           if [ -z "$ZIP_PATH" ]; then
             echo "::error::No Chrome zip produced under .output/"
             ls -la .output/ || true
@@ -60,7 +60,7 @@ jobs:
       - name: Upload Chrome zip
         uses: actions/upload-artifact@v7
         with:
-          name: page2ai-chrome-${{ github.sha }}
+          name: copy-web-to-markdown-chrome-${{ github.sha }}
           path: ${{ steps.zip.outputs.path }}
           if-no-files-found: error
           retention-days: 30

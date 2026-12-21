@@ -60,7 +60,7 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement at
-**[@igorsaevets on GitHub](https://github.com/igorsaevets)**.
+**[@sattvamission on GitHub](https://github.com/sattvamission)**.
 
 All complaints will be reviewed and investigated promptly and fairly.
 
