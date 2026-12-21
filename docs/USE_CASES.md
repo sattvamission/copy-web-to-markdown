@@ -1,4 +1,6 @@
-# Page2AI: Use Cases and Adoption
+# Archived Page2AI use cases
+
+The figures below belong to the upstream Page2AI project. See the [current guide](../README.md) for Copy Web to Markdown.
 
 Real-world use cases, adoption metrics, community feedback, and how Page2AI fits into the US AI developer stack. Updated regularly.
 

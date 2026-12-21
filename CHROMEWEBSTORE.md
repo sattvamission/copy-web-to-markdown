@@ -1,4 +1,6 @@
-# CHROMEWEBSTORE.md: Page2AI on the Chrome Web Store
+# Archived Page2AI store listing
+
+These notes and the original promotional images in `assets/store` describe the upstream Page2AI extension. For Copy Web to Markdown, use [the installation guide](README.md).
 
 > Last Updated: 2026-10-25 (1.6.0 listing texts prepared; not yet submitted — the stores serve 1.5.1). The store record for item `dlpaaijcnbbmlfeohlphjpnbbcnomnno`: what the
 > Developer Dashboard holds, field by field, and why each permission is requested.
