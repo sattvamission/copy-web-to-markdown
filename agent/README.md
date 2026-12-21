@@ -1,4 +1,6 @@
-# Page2AI agent script
+# Page2AI-compatible agent script
+
+Copy Web to Markdown keeps the existing script API and filenames. Build this version locally with `npm run build:agent`. The external download examples below refer to the upstream releases.
 
 The Page2AI extension's own extractor as a plain page script, for AI agents that open pages through a browser
 automation tool. The agent gets the Markdown the popup would give, also on pages behind a sign-in that a
