@@ -269,16 +269,21 @@ select:focus-visible {
   margin-top: 2px;
 }
 
+.image-option,
 .bridge-toggle {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
-  color: var(--text-dim);
   cursor: pointer;
   user-select: none;
 }
 
+.bridge-toggle {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.image-option input,
 .bridge-toggle input[type='checkbox'] {
   width: 14px;
   height: 14px;

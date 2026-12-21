@@ -22,7 +22,20 @@ try {
     '<label for="notes">Notes</label><textarea id="notes">Original notes</textarea>' +
     '<label for="secret">Password</label><input id="secret" type="password" value="NEVER-REVEAL">' +
     '<label>Accept <a href="/terms">terms</a><input type="checkbox" checked></label>' +
-    '<button type="submit">Submit</button></form>' +
+    '<button type="submit" disabled>Submit</button>' +
+    '<input type="submit" value="Search"><fieldset disabled><p><input type="reset" value="Clear"></p></fieldset>' +
+    '<input type="image" alt="Find" value="PRIVATE-ID" width="32" height="32">' +
+    '<input type="button" value="Preview"></form>' +
+    '<div role="toolbar" aria-label="Playback"><p>' +
+    '<button aria-pressed="true" aria-disabled="true">Mute</button>' +
+    '<button aria-haspopup="true" aria-expanded="false">More</button>' +
+    '<a role="button" href="/export">Export</a>' +
+    '<a role="button" href="/files" aria-haspopup="menu" aria-expanded="false">Files</a></p></div>' +
+    '<div role="dialog" aria-labelledby="heading"><h2 id="heading">Settings</h2>' +
+    '<span id="close" hidden>Close settings</span><button aria-labelledby="close"><svg width="16" height="16"></svg></button>' +
+    '<button><svg width="16" height="16"><title>Save settings</title></svg></button>' +
+    '<a role="button" aria-expanded="false">Details</a>' +
+    '<button aria-label="Remove item">×</button></div>' +
     '<label for="visma">Logotype size</label>' +
     '<div class="form-group"><select id="visma"><option>Small</option><option>Medium</option></select>' +
     '<span class="holder customSelect"><span class="customSelectInner">Small</span></span></div>' +
@@ -42,6 +55,13 @@ try {
     '<button role="tab">Go to slide 2</button></div></div>' +
     '</main>'
   );
+  await page.evaluate(() => {
+    window.actions = 0;
+    for (const event of ['click', 'submit', 'reset']) document.addEventListener(event, e => {
+      e.preventDefault();
+      window.actions++;
+    }, true);
+  });
   const result = await page.evaluate('(' + agent + ')({overrides:{lazyLoadMode:"none",extractTabs:false,spaReadinessMode:"off",qualityCheckEnabled:false}})');
   assert.equal(result.status, 'ok', JSON.stringify(result.error));
   const md = result.markdown;
@@ -57,6 +77,24 @@ try {
   assert.match(main, /\[terms\]\((?:https?:\/\/[^)]+)?\/terms\)/, 'nested link inside label survives');
   assert.match(main, /\*\*Password\*\*: \\?\[REDACTED\\?\]/);
   assert.ok(!md.includes('NEVER-REVEAL'), 'password never leaks');
+  assert.equal(await page.evaluate(() => window.actions), 0, 'describing controls must not activate them');
+  assert.match(main, /\[Button: Search \| type:submit\]/);
+  assert.match(main, /\[Button: Submit \| type:submit \| disabled\]/);
+  assert.match(main, /\[Button: Clear \| type:reset \| disabled\]/);
+  assert.match(main, /\[Button: Find \| type:image\]/);
+  assert.ok(!main.includes('PRIVATE-ID'), 'image button value is not its label');
+  assert.match(main, /\[Button: Preview\]/);
+  const toolbar = main.split('<!-- AI: TOOLBAR START: Playback -->')[1]?.split('<!-- AI: TOOLBAR END -->')[0] || '';
+  assert.match(toolbar, /\[Toggle Button: Mute \| pressed:true \| disabled\]/);
+  assert.match(toolbar, /\[Dropdown Button: More \| popup:menu \| expanded:false\]/);
+  assert.match(toolbar, /\[CTA Button: Export\]\([^)]*\/export\)/);
+  assert.match(toolbar, /\[Dropdown Button: Files \| popup:menu \| expanded:false\]\([^)]*\/files\)/);
+  const dialog = main.split('<!-- AI: DIALOG START: Settings -->')[1]?.split('<!-- AI: DIALOG END -->')[0] || '';
+  assert.match(dialog, /\[Button: Close settings\]/);
+  assert.match(dialog, /\[Button: Save settings\]/);
+  assert.match(dialog, /\[Button: Details \| expanded:false\]/);
+  assert.match(dialog, /\[Button: Remove item\]/);
+  assert.ok(!toolbar.includes('Close settings'), 'separate control groups');
   assert.equal((main.match(/\*\*Logotype size\*\*: Small/g) || []).length, 1);
   assert.ok(!main.includes('Small Small'), 'no mirrored select output');
   assert.equal((main.match(/- Same item/g) || []).length, 3, 'all identical list items retained');

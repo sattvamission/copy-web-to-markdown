@@ -605,6 +605,32 @@ export const aggressiveCleanup = (
   return out.join('\n');
 };
 
+// Product-price widgets sometimes render the amount and currency in separate
+// block elements. Join only standalone amount + currency lines, never code
+// fences or unrelated prose. Preserve the original numeric value.
+export const joinSeparatedCurrencyAmounts = (text: string): string => {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  const fence = createFenceTracker();
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+    if (!fence.inFence && /^(?:\d{1,8}|\d{1,3}(?: \d{3})+)$/.test(trimmed)) {
+      let next = i + 1;
+      while (next < lines.length && next <= i + 3 && !lines[next]!.trim()) next++;
+      const currency = next <= i + 4 ? lines[next]?.trim() : '';
+      if (currency && /^(?:kr|SEK|EUR|USD)$/i.test(currency)) {
+        out.push(`${line.trimEnd()} ${currency}`);
+        i = next;
+        continue;
+      }
+    }
+    fence.check(trimmed);
+    out.push(line);
+  }
+  return out.join('\n');
+};
+
 // Full post-processing chain in prototype order (Section 41).
 export const postProcessMarkdown = (
   text: string,
@@ -621,5 +647,6 @@ export const postProcessMarkdown = (
   // Do not remove them without source DOM identity.
   md = aggressiveCleanup(md, config, progress);
   md = compactLinkLabels(md, config);
+  md = joinSeparatedCurrencyAmounts(md);
   return md;
 };

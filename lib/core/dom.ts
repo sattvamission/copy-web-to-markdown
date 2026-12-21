@@ -36,10 +36,13 @@ export const isVisible = (el: Node | null | undefined): boolean => {
 // on scroll (Framer Motion, GSAP, AOS, Intersection Observer).
 export const isContentVisible = (el: Node | null | undefined): boolean => {
   if (!el || el.nodeType !== Node.ELEMENT_NODE) return true;
-  const element = el as HTMLElement;
-  const s = getCachedComputedStyle(element);
-  if (s.display === 'none' || s.visibility === 'hidden') return false;
-  return !element.hidden;
+  // An element inside a closed menu or collapsed Web Component is not visible
+  // just because its own CSS says display:block. Walk across shadow hosts too.
+  for (let current: Element | null = el as Element; current; current = composedParent(current)) {
+    const style = getCachedComputedStyle(current);
+    if (style.display === 'none' || style.visibility === 'hidden' || (current as HTMLElement).hidden) return false;
+  }
+  return true;
 };
 
 export const isClickablyVisible = (el: Node | null | undefined): boolean => {
@@ -86,7 +89,7 @@ export const getButtonVisibilityNote = (el: Element): string => {
       return 'invisible:hidden';
     }
     if (Number(style.opacity) === 0) return 'invisible:opacity-0';
-    ancestor = ancestor.parentElement;
+    ancestor = composedParent(ancestor);
   }
 
   const style = getCachedComputedStyle(el);
@@ -106,8 +109,20 @@ export const getButtonVisibilityNote = (el: Element): string => {
   ) {
     const points = [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]];
     const covered = points.every(([x, y]) => {
-      const hit = document.elementFromPoint(rect.left + rect.width * x!, rect.top + rect.height * y!);
-      return hit !== null && hit !== el && !el.contains(hit);
+      const px = rect.left + rect.width * x!;
+      const py = rect.top + rect.height * y!;
+      let hit: Element | null = document.elementFromPoint(px, py);
+      // elementFromPoint() in the document retargets Shadow DOM hits to a
+      // host. Walk into each open root before declaring a button obscured.
+      for (let i = 0; hit?.shadowRoot && i < 24; i++) {
+        const inside = hit.shadowRoot.elementFromPoint(px, py);
+        if (!inside || inside === hit) break;
+        hit = inside;
+      }
+      for (let n: Element | null = hit; n; n = composedParent(n)) {
+        if (n === el) return false;
+      }
+      return hit !== null;
     });
     if (covered) return 'obscured:overlapped';
   }
@@ -209,6 +224,27 @@ export const resolvePictureSrc = (pic: Element): SrcResolution => {
   return { src: '', candidates };
 };
 
+// When an image has no useful alt, recover a factual subject name from an
+// explicitly named asset. Games, dashboards and product catalogs often render
+// image-only data cells: "image" hides the hero/item/ability being displayed.
+// This does not guess what an opaque URL, hash or generic icon represents.
+export const getImageSemanticLabel = (img: Element, src: string): string => {
+  const label = cleanInline(
+    img.getAttribute('alt') || img.getAttribute('aria-label') || img.getAttribute('title') || '',
+  );
+  if (label && !/^(?:image|img|icon|picture|photo|thumbnail)$/i.test(label)) return label;
+  try {
+    const path = new URL(src, location.href).pathname;
+    const match = path.match(/\/(?:heroes|items|abilities|map|icons)\/([a-z][a-z0-9_-]{1,75})\.(?:png|jpe?g|webp|svg|avif)$/i);
+    if (match && !/[a-f0-9]{16,}/i.test(match[1]!)) {
+      return match[1]!.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, x => x.toUpperCase());
+    }
+  } catch {
+    // A data URI or malformed source is not evidence for an inferred name.
+  }
+  return label;
+};
+
 export const isDecorativeImageSrc = (
   src: string | null | undefined,
   config: Pick<ResolvedConfig, 'filterDecorativeImages' | 'decorativeImageFilenamePatterns'>,
@@ -299,15 +335,31 @@ const roughContentLength = (el: Element): number =>
   ((((el as HTMLElement).innerText ?? el.textContent) || '').replace(/\s+/g, ' ').trim()).length;
 
 export const getPrimaryContentRoot = (): Element => {
-  const container =
+  let container =
     document.querySelector('main') ||
     document.querySelector('[role="main"]') ||
     document.body;
+  // A valid <main> can be just a navigation tab strip while the real
+  // article/dashboard follows it as a sibling (e.g. scoreboard websites).
+  // In that case the SPA gate must measure the body, not wait on a 150-char
+  // navigation strip that will never grow. Keep genuine empty SPA roots:
+  // they must still wait for hydration instead of treating header text
+  // elsewhere in the body as readiness.
+  if (container !== document.body &&
+      container.querySelector('[role="tablist"],nav,[role="navigation"]') &&
+      !container.querySelector('table,article,h1,h2,h3,[role="table"]') &&
+      roughContentLength(document.body) > Math.max(800, roughContentLength(container) * 3) &&
+      document.body.querySelectorAll('table,article,h1,h2,[role="table"]').length >= 2) {
+    container = document.body;
+  }
   const articles = Array.from(container.querySelectorAll('article'))
     .map((a) => ({ el: a, n: roughContentLength(a) }))
     .sort((x, y) => y.n - x.n);
   if (articles.length) {
     const best = articles[0]!;
+    // A long Overview can dominate the visible text while its sibling
+    // specifications and downloads are hidden behind the outer tablist.
+    if (best.el.closest('[role="tabpanel"]')) return container;
     const containerLen = roughContentLength(container);
     const runnerUp = articles[1]?.n ?? 0;
     const dominatesContainer = containerLen > 0 && best.n / containerLen >= ARTICLE_DOMINANCE;
@@ -368,25 +420,41 @@ export const inertCopy = <T extends Node>(node: T): T => {
   return inertDoc.importNode(node, true);
 };
 
-export const getButtonText = (btn: Element): string => {
-  const c = inertCopy(btn) as unknown as HTMLElement;
-  c.querySelectorAll('svg, path, script, style, noscript, template').forEach((n) => n.remove());
-  return cleanInline(
-    c.innerText ||
-      c.textContent ||
-      btn.getAttribute('aria-label') ||
-      btn.getAttribute('title') ||
-      (btn as HTMLButtonElement).value ||
-      '',
-  );
+export const getAriaName = (el: Element): string => {
+  const ids = el.getAttribute('aria-labelledby');
+  if (ids) {
+    const root = el.getRootNode() as Document | ShadowRoot;
+    const name = ids.split(/\s+/).map(id => {
+      const label = root.getElementById?.(id);
+      return label && !label.matches('input,textarea,script,style') ? cleanInline(label.textContent) : '';
+    }).filter(Boolean).join(' ');
+    if (name) return name;
+  }
+  return cleanInline(el.getAttribute('aria-label'));
 };
 
+const buttonCaption = (btn: Element): string => {
+  const c = inertCopy(btn) as unknown as HTMLElement;
+  c.querySelectorAll('svg, path, script, style, noscript, template').forEach((n) => n.remove());
+  return c.innerText || c.textContent || '';
+};
+
+// Keep the heuristics used to decide whether to click a tab separate from its display label.
+export const getButtonText = (btn: Element): string =>
+  cleanInline(buttonCaption(btn) || btn.getAttribute('aria-label') || btn.getAttribute('title') ||
+    (btn as HTMLButtonElement).value || '');
+
 export const getButtonFallbackLabel = (btn: Element): string => {
-  const t = getButtonText(btn);
-  if (t) return t;
-  const a = cleanInline(btn.getAttribute('aria-label') || '');
-  if (a) return a;
-  const ti = cleanInline(btn.getAttribute('title') || '');
+  const input = btn.tagName === 'INPUT' ? btn as HTMLInputElement : null;
+  const t = input
+    ? cleanInline(input.type === 'image' ? input.alt : input.value)
+    : cleanInline(buttonCaption(btn));
+  // Keep the text a user can find on screen. For an icon like ×, use its accessible name.
+  if (/\p{L}/u.test(t)) return t;
+  const name = getAriaName(btn);
+  if (name || t) return name || t;
+  const ti = cleanInline(btn.getAttribute('title') || btn.querySelector('svg title')?.textContent ||
+    btn.querySelector('img[alt]')?.getAttribute('alt') || '');
   if (ti) return ti;
   const id = cleanInline(btn.id || '');
   if (id) return `button#${id}`;
@@ -646,6 +714,22 @@ export const collectAnchorText = (el: Element): string => {
         const al = cleanInline(child.getAttribute('aria-label') || '');
         if (al) parts.push(al);
         continue;
+      }
+      if (tag === 'SLOT' && typeof (child as HTMLSlotElement).assignedNodes === 'function') {
+        const assigned = (child as HTMLSlotElement).assignedNodes({ flatten: true });
+        if (assigned.length) {
+          for (const assignedNode of assigned) {
+            if (assignedNode.nodeType === Node.TEXT_NODE) {
+              const t = cleanInline(assignedNode.textContent);
+              if (t) parts.push(t);
+            } else if (assignedNode.nodeType === Node.ELEMENT_NODE) {
+              const assignedEl = assignedNode as Element;
+              const t = collectAnchorText(assignedEl);
+              if (t) parts.push(t);
+            }
+          }
+          continue;
+        }
       }
       const sub = collectAnchorText(child);
       if (sub) parts.push(sub);

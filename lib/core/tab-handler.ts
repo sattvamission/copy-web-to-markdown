@@ -16,6 +16,7 @@ import {
   getVisibleText,
   isClickablyVisible,
   isClickableDropdownTrigger,
+  isContentVisible,
   isDiscoverablyVisible,
   isInsideDangerousNavigationArea,
   isInsideNonTabWidget,
@@ -30,6 +31,7 @@ import {
 } from './dom';
 import { renderNode } from './html-to-md';
 import { normalizeMarkdownPreserveCode } from './md-postprocess';
+import { SPA_LOADING_SELECTORS } from './spa-readiness';
 import type {
   ExtractContext,
   ExtractorState,
@@ -572,9 +574,10 @@ export const captureCurrentTabPanel = async (
   root: Element,
   beforeText: string,
   afterText: string,
+  preloadedPanel?: Element,
 ): Promise<TabPanelCapture | null> => {
   const { config, state } = ctx;
-  const cp = findControlledPanel(btn);
+  const cp = preloadedPanel ?? findControlledPanel(btn);
   const panel = cp || findPanelAfterGroup(group, root, config);
 
   if (panel) {
@@ -749,6 +752,41 @@ const tabClickRevealedPanel = (btn: Element, root: Element, before: TabClickSnap
   const target = resolveControlsTarget(btn);
   if (target && isPanelShown(target) && (!before.targetShown || target !== before.target)) return true;
   return Boolean(extractTextDelta(before.text, getVisibleText(root)));
+};
+
+// Read preloaded, unambiguously linked ARIA panels without firing site handlers
+// (some rewrite the URL). Empty or loading panels still need normal activation.
+const readPreloadedPanel = async (
+  ctx: ExtractContext, btn: HTMLElement, group: TabGroup, root: Element,
+): Promise<TabPanelCapture | null> => {
+  if (!btn.matches('[role="tab"][aria-selected="false"]')) return null;
+  const panel = resolveControlsTarget(btn);
+  if (!(panel instanceof HTMLElement) || panel.getAttribute('role') !== 'tabpanel' ||
+      !panel.textContent?.trim() || isInsideDangerousNavigationArea(panel)) return null;
+  // jQuery UI tabs and their panels may share a label inside the tab.
+  const label = panel.getAttribute('aria-labelledby');
+  if (!label || (label !== btn.id && (btn.getAttribute('aria-labelledby') !== label ||
+      !btn.querySelector('#' + CSS.escape(label))))) return null;
+  const hidden = panel.getAttribute('hidden');
+  const ariaHidden = panel.getAttribute('aria-hidden') === 'true';
+  const style = ariaHidden && panel.style.display === 'none' ? panel.getAttribute('style') : null;
+  if (hidden === null && style === null) return null;
+  const loading = SPA_LOADING_SELECTORS.join(',');
+  if (panel.matches(loading) || panel.querySelector(loading)) return null;
+  try {
+    if (hidden !== null) panel.removeAttribute('hidden');
+    if (style !== null) panel.style.removeProperty('display');
+    if (ariaHidden) panel.setAttribute('aria-hidden', 'false');
+    resetComputedStyleCache();
+    // A fade-in starts at opacity:0. The linked content is already present.
+    if (!isContentVisible(panel)) return null;
+    return await captureCurrentTabPanel(ctx, btn, group, root, '', '', panel);
+  } finally {
+    if (hidden !== null) panel.setAttribute('hidden', hidden);
+    if (style !== null) panel.setAttribute('style', style);
+    if (ariaHidden) panel.setAttribute('aria-hidden', 'true');
+    resetComputedStyleCache();
+  }
 };
 
 export const extractTabPanels = async (ctx: ExtractContext): Promise<void> => {
@@ -950,7 +988,8 @@ export const extractTabPanels = async (ctx: ExtractContext): Promise<void> => {
       if (!bid || !label) continue;
 
       try {
-        const beforeText = await clickInGroup(btn);
+        const preloaded = await readPreloadedPanel(ctx, btn, g, root);
+        const beforeText = preloaded ? '' : await clickInGroup(btn);
         if (beforeText === null) break;
 
         if (config.abortTabCaptureOnUrlDrift && isUrlDrifted(state)) {
@@ -967,10 +1006,8 @@ export const extractTabPanels = async (ctx: ExtractContext): Promise<void> => {
         }
 
         resetComputedStyleCache();
-        const afterText = getVisibleText(root);
-
-        const cp = await withHardTimeout(
-          captureCurrentTabPanel(ctx, btn, g, root, beforeText, afterText),
+        const cp = preloaded ?? await withHardTimeout(
+          captureCurrentTabPanel(ctx, btn, g, root, beforeText, getVisibleText(root)),
           config.perTabHardTimeoutMs,
         );
         if (!cp) {
@@ -1011,6 +1048,11 @@ export const extractTabPanels = async (ctx: ExtractContext): Promise<void> => {
     ) {
       try {
         await clickAndWait(activeButton, root, config.tabClickWaitMs, config.tabSettleMs);
+        // Restoring the selection can itself set a fragment or query parameter.
+        if (config.abortTabCaptureOnUrlDrift && isUrlDrifted(state) && !(await tryRestoreUrl(state))) {
+          state.tabCaptureAborted = true;
+          ctx.progress('tabs', 'URL restore failed after reselecting the original tab', 'warn');
+        }
         resetComputedStyleCache();
       } catch {
         // restore failed — page stays on the last clicked tab

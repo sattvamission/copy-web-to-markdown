@@ -1,7 +1,7 @@
 // Extract the live state of controls even when not wrapped in <form>.
 // DOM textContent shows every <option>, not the currently selected value.
 import type { ExtractContext } from '../types';
-import { getDirectLabelText, inertCopy } from './dom';
+import { getAriaName, getDirectLabelText, inertCopy } from './dom';
 import { cleanInline, escapeMd, sanitizeFormFieldValue } from './utils';
 
 const safeText = (ctx: ExtractContext, value: string): string =>
@@ -23,8 +23,6 @@ export const getAdjacentCheckboxCaption = (el: Element): string => {
 
 const labelFor = (el: Element): string => {
   const direct = getDirectLabelText(el);
-  const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
-    .map(id => cleanInline(document.getElementById(id)?.textContent || '')).filter(Boolean).join(' ');
   const group = el.closest('.form-group, .form-field, .field, .control-group, [role="group"]');
   const groupLabel = group?.querySelector('label')?.textContent || '';
   const adjacentCaption = getAdjacentCheckboxCaption(el);
@@ -43,7 +41,7 @@ const labelFor = (el: Element): string => {
     roleName = cleanInline(safeCopy.textContent || '');
   }
   const contentLabel = roleName.length <= 120 ? roleName : '';
-  const found = cleanInline(direct || labelledBy || el.getAttribute('aria-label') ||
+  const found = cleanInline(direct || getAriaName(el) ||
     adjacentCaption || contentLabel || groupLabel || el.getAttribute('placeholder') || el.getAttribute('name') ||
     el.getAttribute('id') || '');
   if (found) return found;

@@ -16,7 +16,8 @@
 // Cost on a static page is one measurement (`auto` mode short-circuits), which
 // is why the gate is on by default.
 
-import { getPrimaryContentRoot } from './dom';
+import { getPrimaryContentRoot, isContentVisible, queryAllDeep } from './dom';
+import { readComposedVisibleText } from './quality-gate';
 import type { ExtractContext, SpaReadinessReport } from '../types';
 
 // Elements whose presence means the page is still telling the user "wait".
@@ -46,9 +47,21 @@ export interface ContentSignal {
 export const measureContentSignal = (): ContentSignal => {
   const root = getPrimaryContentRoot();
   const text = (root as HTMLElement).innerText || root.textContent || '';
+  const ordinaryChars = text.replace(/\s+/g, ' ').trim().length;
+  const selector = 'p, li, h1, h2, h3, h4, h5, h6, pre, table, img';
+  const ordinaryBlocks = root.querySelectorAll(selector).length;
+  // A ready web-component dashboard can have an empty light DOM even when
+  // thousands of text characters are visible in open Shadow DOM. Only pay
+  // for a composed walk when the ordinary signal looks like an empty shell.
+  if (ordinaryChars > 0 && ordinaryBlocks > 0) {
+    return { chars: ordinaryChars, blocks: ordinaryBlocks };
+  }
+  const hasShadow = !!root.shadowRoot ||
+    [...root.querySelectorAll('*')].some(el => !!el.shadowRoot);
+  if (!hasShadow) return { chars: ordinaryChars, blocks: ordinaryBlocks };
   return {
-    chars: text.replace(/\s+/g, ' ').trim().length,
-    blocks: root.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, pre, table, img').length,
+    chars: readComposedVisibleText(root).length,
+    blocks: queryAllDeep(root, selector, true).filter(isContentVisible).length,
   };
 };
 
@@ -58,11 +71,11 @@ export const measureContentSignal = (): ContentSignal => {
 export const findLoadingIndicator = (selectors: string[]): string | null => {
   for (const sel of selectors) {
     try {
-      const el = document.querySelector(sel);
-      // An indicator that is display:none is a leftover, not a live one. Checking
-      // offsetParent is far cheaper than getComputedStyle and catches the common
-      // case where a framework hides the spinner instead of removing it.
-      if (el && ((el as HTMLElement).offsetParent !== null || el === document.body)) return sel;
+      const matches = queryAllDeep(document, sel, true);
+      // A hidden spinner can remain in the DOM after rendering. Also inspect
+      // open Shadow DOM for genuinely visible loading indicators.
+      if (matches.some(el => isContentVisible(el) &&
+        (el.getBoundingClientRect().width > 0 || el === document.body))) return sel;
     } catch {
       // A malformed selector must not take the extraction down with it.
     }

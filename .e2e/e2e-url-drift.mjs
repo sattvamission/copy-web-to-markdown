@@ -45,13 +45,15 @@ const fixture = (driftJs) => `<!doctype html>
     <button role="tab" id="tab-bravo" aria-selected="false" aria-controls="panel-bravo">Bravo</button>
   </div>
   <div role="tabpanel" id="panel-alpha" aria-labelledby="tab-alpha">REPLACE-ALPHA-PANEL-MARKER visible by default.</div>
-  <div role="tabpanel" id="panel-bravo" aria-labelledby="tab-bravo" hidden>REPLACE-BRAVO-PANEL-MARKER behind the second tab.</div>
+  <div role="tabpanel" id="panel-bravo" aria-labelledby="tab-bravo" hidden></div>
   <p>Prose after the group.</p>
 </main>
 <script>
   const tabs = [['tab-alpha','panel-alpha','alpha'],['tab-bravo','panel-bravo','bravo']];
   for (const [tabId, panelId, frag] of tabs) {
     document.getElementById(tabId).addEventListener('click', () => {
+      // Require actual activation so reading preloaded panels cannot bypass the drift test.
+      if (frag === 'bravo') document.getElementById(panelId).textContent = 'REPLACE-BRAVO-PANEL-MARKER behind the second tab.';
       for (const [t, p] of tabs) {
         document.getElementById(t).setAttribute('aria-selected', String(t === tabId));
         document.getElementById(p).hidden = p !== panelId;
@@ -175,8 +177,8 @@ try {
 
     const tabUrl = await sw.evaluate(async (tabId) => (await chrome.tabs.get(tabId)).url, tabId);
     check(
-      `${name}: tab still on the fixture page (no navigation escape)`,
-      typeof tabUrl === 'string' && tabUrl.startsWith(`http://127.0.0.1:${port}/${name}`),
+      `${name}: tab URL exactly restored after reselecting the original panel`,
+      tabUrl === pageUrl,
       tabUrl,
     );
 

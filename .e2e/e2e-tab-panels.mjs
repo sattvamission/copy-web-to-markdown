@@ -123,6 +123,49 @@ const cb = (id, label, attrs = '') =>
   `<button type="button" id="${id}" ${attrs} onclick="c('${id}')">${label}</button>`;
 
 const FIXTURES = {
+  // jQuery UI uses headings for accordion tabs and list items labelled by nested links for ordinary tabs.
+  '/heading-tabs': page('Heading tabs', `${COUNTER}
+    <h3>Ordinary heading</h3>
+    <div role="tablist" onclick="c('change')">
+      <h3 role="tab" id="a" aria-controls="pa" aria-selected="true" aria-expanded="true">Inputs</h3>
+      <div role="tabpanel" id="pa" aria-labelledby="a">Input channel details remain readable.</div>
+      <h3 role="tab" id="b" aria-controls="pb" aria-selected="false" aria-expanded="false">Outputs</h3>
+      <div role="tabpanel" id="pb" aria-labelledby="b" aria-hidden="true" style="display:none">Output channel details remain readable.</div>
+    </div>
+    <div><ul role="tablist" onclick="c('change')">
+      <li role="tab" aria-selected="true" aria-controls="pc" aria-labelledby="c"><a id="c" href="#pc">Tools</a></li>
+      <li role="tab" aria-selected="false" aria-controls="pd" aria-labelledby="d"><a id="d" href="#pd">Help</a></li>
+    </ul>
+    <div role="tabpanel" id="pc" aria-labelledby="c">Tools panel text for readers.</div>
+    <div role="tabpanel" id="pd" aria-labelledby="d" aria-hidden="true" style="color: red; display: none;">Help panel text for readers.</div></div>`),
+  // The article takes most of the visible space but is just one product panel.
+  '/product-panels': page(
+    'Product',
+    `${COUNTER}
+     <div class="widget">
+       <div role="tablist" aria-label="Product information" onclick="c('change'); history.replaceState(null, '', '?tab=changed')">
+         <button role="tab" id="overview" aria-controls="description" aria-selected="true">Overview</button>
+         <button role="tab" id="spec" aria-controls="facts" aria-selected="false">Specifications</button>
+         <button role="tab" id="files" aria-controls="guides" aria-selected="false">Downloads</button>
+       </div>
+       <div role="tabpanel" id="description" aria-labelledby="overview"><article>
+         <h2>Mixer overview</h2><p>${'A detailed introduction to the equipment. '.repeat(16)}</p>
+       </article></div>
+       <div role="tabpanel" id="facts" aria-labelledby="spec" hidden>
+         <table><tr><th>Frequency</th><td>48 kHz</td></tr></table>
+         <dl>
+           <div><dt>Phantom power</dt><dd><span>48 V</span><small>per input</small></dd></div>
+           <div><dt>Coverage</dt><dd><a href="/warranty">Warranty policy</a></dd></div>
+           <div hidden><dt>Unreleased feature</dt><dd>UNRELATED_HIDDEN_TEXT</dd></div>
+         </dl>
+         <dl><dt>Aux sends</dt><dd>Six outputs</dd></dl>
+         <p hidden>UNRELATED_HIDDEN_TEXT</p>
+       </div>
+       <div role="tabpanel" id="guides" aria-labelledby="files" hidden style="opacity:0">
+         <details><summary>Manuals</summary><a href="/reference.pdf">User guide</a></details>
+       </div>
+     </div>`,
+  ),
   // Devsite shape: both widgets use id="panel-python" / id="panel-js".
   '/dup-ids': page(
     'Duplicate Panel Ids',
@@ -528,6 +571,33 @@ try {
   check('service worker target found', Boolean(sw), swTarget.url());
 
   const base = `http://127.0.0.1:${port}`;
+
+  {
+    const { markdown: md } = await extract(tab, sw, `${base}/heading-tabs`);
+    check('heading-tabs: ordinary headings stay headings', md.includes('### Ordinary heading'));
+    check('heading-tabs: rendered active heading with its panel once',
+      md.includes('[Tab Button: Inputs | active]') && count(md, 'Input channel details') === 1);
+    check('heading-tabs: inactive heading panel exactly once', count(md, 'Output channel details') === 1);
+    check('heading-tabs: panels labelled by inner anchors', count(md, 'Tools panel text') === 1 && count(md, 'Help panel text') === 1);
+    check('heading-tabs: no click or change to hidden panels', await tab.evaluate(() =>
+      !window.__aClicks?.change && document.querySelector('#pb').getAttribute('style') === 'display:none' &&
+      document.querySelector('#pd').getAttribute('style') === 'color: red; display: none;' &&
+      document.querySelector('#pd').getAttribute('aria-hidden') === 'true'));
+  }
+
+  {
+    const url = `${base}/product-panels`;
+    const { markdown: md } = await extract(tab, sw, url);
+    check('product: overview and hidden specs once each', count(md, 'Mixer overview') === 1 && count(md, '48 kHz') === 1);
+    check('product: manual URL retained', count(md, `${base}/reference.pdf`) === 1);
+    check('product: grouped terms and values including notes', /Phantom power[^]*48 V per input/.test(md));
+    check('product: nested warranty link', count(md, `[Warranty policy](${base}/warranty)`) === 1);
+    check('product: direct definition list still rendered', count(md, 'Six outputs') === 1);
+    check('product: nested hidden text excluded', !md.includes('UNRELATED_HIDDEN_TEXT'));
+    check('product: preloaded panels need no clicks or URL changes', tab.url() === url && await tab.evaluate(() =>
+      !window.__aClicks?.change && document.querySelector('#overview').getAttribute('aria-selected') === 'true' &&
+      document.querySelector('#facts').hidden && document.querySelector('#guides').hidden && !document.querySelector('details').open));
+  }
 
   // 1. Duplicate panel ids + shared code head/tail: every unique middle
   //    must be present exactly once (pre-fix: G2_* vanished entirely).

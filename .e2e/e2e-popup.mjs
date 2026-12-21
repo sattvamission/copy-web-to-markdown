@@ -36,6 +36,10 @@ const TEST_HTML = `<!doctype html>
   <p>Some <strong>content</strong> with a <a href="https://example.com/x">link</a>.</p>
   <pre><code>npm install page2ai</code></pre>
   <ul><li>Alpha</li><li>Beta</li></ul>
+  <img src="/red.svg" alt="Signal path"><img src="/red.svg" alt="Repeated">
+  <img hidden src="/green.svg" alt="Not displayed">
+  <img src="/blue.svg" alt="Output mixer" loading="lazy">
+  <img src="/missing.png" width="240" height="140" alt="Unavailable graph">
 </main>
 </body>
 </html>`;
@@ -53,6 +57,12 @@ if (!chromePath || !existsSync(path.join(EXT_PATH, 'manifest.json'))) {
 }
 
 const server = createServer((req, res) => {
+  if (req.url === '/missing.png') return res.writeHead(404).end();
+  if (req.url.endsWith('.svg')) {
+    res.setHeader('content-type', 'image/svg+xml');
+    return res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140">
+      <rect width="100%" height="100%" fill="${req.url.slice(1, -4)}"/></svg>`);
+  }
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end(TEST_HTML);
 });
@@ -94,10 +104,37 @@ const openPopup = async (page, ext) => {
   return popup;
 };
 
+// Read the formats a real paste event exposes to a chat editor.
+async function paste(page) {
+  await page.bringToFront();
+  await page.evaluate(() => {
+    window.pasted = new Promise(resolve => document.addEventListener('paste', async e => {
+      e.preventDefault();
+      const text = e.clipboardData.getData('text/plain').replace(/\r\n/g, '\n');
+      const file = e.clipboardData.files[0];
+      const colors = new Set();
+      if (file?.type === 'image/png') {
+        const image = await createImageBitmap(file);
+        const c = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        c.drawImage(image, 0, 0);
+        const data = c.getImageData(0, 0, image.width, image.height).data;
+        for (let i = 0; i < data.length; i += 32) colors.add(data.slice(i, i + 3).join(','));
+        image.close();
+      }
+      resolve({ text, image: file?.type, colors: [...colors] });
+    }, { once: true }));
+  });
+  await page.keyboard.down('Control');
+  await page.keyboard.press('v');
+  await page.keyboard.up('Control');
+  return page.evaluate(() => window.pasted);
+}
+
 try {
   const page = await browser.newPage();
   await page.goto(pageUrl, { waitUntil: 'load' });
 
+  await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().endsWith('/background.js'));
   const extensions = await browser.extensions();
   const ext = [...extensions.values()][0];
   check('extension registered', Boolean(ext), ext?.id);
@@ -134,6 +171,8 @@ try {
 
   // --- Second popup: cached-result recovery ---
   await popup.close();
+  const plain = await paste(page);
+  check('default paste is plain Markdown only', plain.text === preview && !plain.image);
   const popup2 = await openPopup(page, ext);
   await popup2.waitForFunction(
     () => !document.querySelector('#result')?.hidden,
@@ -149,7 +188,34 @@ try {
   );
   const shortcutLabel=await popup2.$eval('#shortcut-label',el=>el.textContent);
   check('shortcut label shows actual Alt+C binding',shortcutLabel.includes('Alt+C'),shortcutLabel);
-  await popup2.click('#configure-shortcut');
+  const images = await popup2.$('#with-images');
+  check('images are opt in', Boolean(images) && !(await images.evaluate(el => el.checked)));
+  if (images) {
+    await images.click();
+    await popup2.click('#copy');
+    await popup2.waitForFunction(() => ['ok','warn','error'].includes(document.querySelector('#status').dataset.tone));
+    const report = await popup2.$eval('#status', el => el.textContent);
+    check('reports the missing image and two copied', report.includes('2 из 3'), report);
+    await popup2.close();
+    const rich = await paste(page);
+    check('rich paste preserves Markdown', rich.text === preview);
+    check('paste includes both pictures, excludes hidden image', rich.image === 'image/png' &&
+      rich.colors.includes('255,0,0') && rich.colors.includes('0,0,255') && !rich.colors.includes('0,128,0'));
+    await page.evaluate(() => document.querySelectorAll('img').forEach(img => img.remove()));
+    const empty = await openPopup(page, ext);
+    await empty.click('#with-images');
+    await empty.click('#extract');
+    await empty.waitForFunction(() => document.querySelector('#status').dataset.tone === 'warn');
+    const text = await empty.$eval('#preview-text', el => el.value);
+    await empty.close();
+    const fallback = await paste(page);
+    check('no images: Markdown still copied, no stale picture', text.includes('# Getting Started') &&
+      fallback.text === text && !fallback.image);
+  } else {
+    await popup2.close();
+  }
+  const settings = await openPopup(page, ext);
+  await settings.click('#configure-shortcut');
   const shortcuts=await browser.waitForTarget(t=>t.url()==='chrome://extensions/shortcuts');
   check('Configure shortcut opens browser shortcut settings',Boolean(shortcuts));
 } finally {

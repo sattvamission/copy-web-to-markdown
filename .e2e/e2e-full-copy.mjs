@@ -41,5 +41,23 @@ try {
   await check('Navigation and modal triggers stay untouched', `<nav><button aria-expanded="false" aria-controls="navpanel">Menu</button><div id="navpanel" hidden>MENU-ONLY</div></nav><button aria-expanded="false" aria-controls="modal" aria-haspopup="dialog">Dialog</button><div role="dialog" id="modal" hidden>UNRELATED-MODAL</div><p>VISIBLE-ARTICLE</p>`, ['VISIBLE-ARTICLE']);
   await check('Native dialogs, Bootstrap modals and hidden triggers stay hidden', '<button aria-expanded="false" aria-controls="dlg">Dialog</button><dialog id="dlg">UNRELATED-MODAL-NATIVE</dialog><button aria-expanded="false" aria-controls="bsmodal">Modal</button><div class="modal" id="bsmodal" style="display:none">UNRELATED-MODAL-BOOTSTRAP</div><button hidden aria-expanded="false" aria-controls="private">Hidden</button><div id="private" hidden>UNRELATED-MODAL-HIDDEN-TRIGGER</div><p>PUBLIC-ARTICLE</p>', ['PUBLIC-ARTICLE']);
   await check('Navigation exclusion crosses shadow boundary', '<nav id="navhost"></nav><p>PUBLIC-SHADOW-PAGE</p>', ['PUBLIC-SHADOW-PAGE'], () => { document.getElementById('navhost').attachShadow({mode:'open'}).innerHTML='<button aria-expanded="false" aria-controls="panel">Menu</button><div id="panel" hidden>UNRELATED-MODAL-SHADOW-NAV</div>'; });
+  // A disclosure above the viewport changes scrollY through browser scroll anchoring.
+  await page.setContent(`<main>
+    <details><summary>Notice</summary><div style="height:249px">NOTICE-TEXT</div></details>
+    <div style="height:700px"></div><button id="action">Actions</button>
+    <div style="height:2400px"></div></main>`);
+  const position = () => page.evaluate(() => [scrollY, document.querySelector('#action').getBoundingClientRect().top]);
+  await page.evaluate(() => { document.querySelector('#action').focus(); scrollTo(0, 526); });
+  const start = await position();
+  assert.equal(start[0], 526);
+  for (let i = 0; i < 2; i++) {
+    const r = await page.evaluate(`(${agent})({overrides:{lazyLoadMode:'safe',extractTabs:false,spaReadinessMode:'off'}})`);
+    assert.equal(r.status, 'ok');
+    assert.ok(r.markdown.includes('NOTICE-TEXT'));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    assert.equal(await page.$eval('details', d => d.open), false);
+    assert.deepEqual(await position(), start, 'restore the viewport from before expanding disclosures');
+  }
+  console.log('PASS repeated export keeps the same viewport below closed details'); count++;
   console.log(`${count}/${count} full-copy scenarios passed`);
 } finally { await browser.close(); }

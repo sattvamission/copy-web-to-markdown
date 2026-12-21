@@ -5,7 +5,7 @@ export default defineConfig({
   manifestVersion: 3,
   manifest: ({ mode, browser }) => ({
     name: 'Page2AI — Full Copy (local fix)',
-    version: '1.7.0.6',
+    version: '1.7.0.14',
     description: 'Convert any webpage to clean, AI-ready Markdown. 100% local, open source.',
     // Chrome accepts the MV3 object form; Mozilla's validator rejects it outright
     // ("MANIFEST_FIELD_INVALID: /author must be string"), so Firefox gets a string.

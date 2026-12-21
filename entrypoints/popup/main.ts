@@ -4,6 +4,7 @@
 // document focus; content scripts and service workers do not.
 
 import './style.css';
+import { copyWithImages } from './images';
 import {
   BRIDGE_ORIGINS,
   STEP_BUSY,
@@ -37,6 +38,7 @@ const el = {
   shortcutLabel: $<HTMLSpanElement>('#shortcut-label'),
   configureShortcut: $<HTMLButtonElement>('#configure-shortcut'),
   extract: $<HTMLButtonElement>('#extract'),
+  withImages: $<HTMLInputElement>('#with-images'),
   status: $<HTMLDivElement>('#status'),
   log: $<HTMLDetailsElement>('#log'),
   logCount: $<HTMLSpanElement>('#log-count'),
@@ -148,17 +150,42 @@ const showResult = (result: ExtractResult, opts: { fromCache?: boolean } = {}): 
   }
 };
 
+const copyResult = async (markdown: string, automatic: boolean): Promise<void> => {
+  const withImages = el.withImages.checked;
+  let warning = 'Не удалось добавить картинки';
+  if (withImages && activeTabId != null) {
+    el.copy.disabled = el.extract.disabled = el.withImages.disabled = true;
+    setStatus('Готовлю картинки…', 'busy');
+    try {
+      const sheet = await copyWithImages(activeTabId, activeTabUrl, markdown);
+      if (sheet?.count) {
+        setStatus(`Скопировано в буфер — Markdown и картинки (${sheet.count} из ${sheet.total}) одним PNG`,
+          sheet.count === sheet.total ? 'ok' : 'warn');
+        return;
+      }
+      if (sheet) warning = sheet.total ? 'Картинки недоступны для копирования' : 'Подходящих картинок нет';
+    } catch {
+      // The page changed, the browser refused PNG, or the popup lost focus.
+    } finally {
+      el.copy.disabled = el.extract.disabled = el.withImages.disabled = false;
+    }
+  }
+  const copied = await copyMarkdown(markdown);
+  if (withImages && copied) setStatus(`${warning}. Скопирован только Markdown.`, 'warn');
+  else if (automatic) setStatus(
+    copied
+      ? `Done — Markdown copied to clipboard (${formatChars(markdown.length)} chars)`
+      : 'Done — click Copy to put the Markdown on the clipboard',
+    copied ? 'ok' : 'warn',
+  );
+  else setStatus(copied ? 'Copied to clipboard' : 'Copy failed — select the preview text manually', copied ? 'ok' : 'error');
+};
+
 const onFreshResult = async (result: ExtractResult): Promise<void> => {
   setExtracting(false);
   showResult(result);
   if (result.status === 'fallback-after-crash' || !result.markdown) return;
-  const copied = await copyMarkdown(result.markdown);
-  setStatus(
-    copied
-      ? `Done — Markdown copied to clipboard (${formatChars(result.markdown.length)} chars)`
-      : 'Done — click Copy to put the Markdown on the clipboard',
-    copied ? 'ok' : 'warn',
-  );
+  await copyResult(result.markdown, true);
 };
 
 const onMessage = (message: unknown, sender: { tab?: { id?: number } }): void => {
@@ -355,8 +382,7 @@ const init = async (): Promise<void> => {
   el.extract.addEventListener('click', () => void startExtract());
   el.copy.addEventListener('click', async () => {
     if (!lastResult?.markdown) return;
-    const copied = await copyMarkdown(lastResult.markdown);
-    setStatus(copied ? 'Copied to clipboard' : 'Copy failed — select the preview text manually', copied ? 'ok' : 'error');
+    await copyResult(lastResult.markdown, false);
   });
   el.download.addEventListener('click', downloadResult);
 

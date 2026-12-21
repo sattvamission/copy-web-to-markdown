@@ -21,8 +21,13 @@ import {
   collectAnchorText,
   findEnclosingHref,
   findFirstImgInAnchor,
+  getAriaName,
   getButtonFallbackLabel,
   getButtonVisibilityNote,
+  getImageSemanticLabel,
+  getPrimaryContentRoot,
+  composedParent,
+  queryAllDeep,
   getCachedComputedStyle,
   getDirectLabelText,
   getMathTex,
@@ -44,10 +49,18 @@ import { getAdjacentCheckboxCaption, isNativeSelectMirror, renderControlState } 
 
 type ResolvedRenderOptions = Required<RenderOptions>;
 
+const isActionInput = (el: HTMLElement): boolean =>
+  el.tagName === 'INPUT' && ['button', 'submit', 'reset', 'image'].includes((el as HTMLInputElement).type);
+
 // The prototype's escapeMd read CONFIG.stripNoisyAttributesInLinkText globally;
 // every escape in the renderer must keep that behavior.
 const esc = (ctx: ExtractContext, t: string | null | undefined): string =>
   escapeMd(t, ctx.config.stripNoisyAttributesInLinkText);
+
+// A large data: image can add tens of kilobytes of markup without improving
+// the semantic content. Retain alt text and the enclosing navigation URL.
+const isLargeEmbeddedImage = (src: string): boolean =>
+  /^data:image\//i.test(src) && src.length > 1024;
 
 // --- Visual marker helpers (Section 23) ---
 
@@ -64,12 +77,25 @@ export const getElementImportanceNote = (ctx: ExtractContext, el: Element): stri
   return n.length ? `<!-- AI_STYLE: ${n.join(', ')} -->` : '';
 };
 
+// Product cards commonly split a price into a number span and a currency
+// sibling. Those numbers are prices, not numbered instructions or steps.
+const isCurrencyAmountFragment = (el: Element, text: string): boolean => {
+  if (!/^\d{1,8}$/.test(text)) return false;
+  for (const ancestor of [el.parentElement, el.parentElement?.parentElement]) {
+    if (!ancestor) continue;
+    const nearby = cleanInline(ancestor.textContent || '');
+    if (nearby.length > 160) continue;
+    if (new RegExp(`(?:^|\\D)${text}\\s*(?:kr|SEK|EUR|USD)\\b`, 'i').test(nearby)) return true;
+  }
+  return false;
+};
+
 // Long aria-hidden text → plain text without marker.
 export const getAriaHiddenVisualNote = (ctx: ExtractContext, el: Element): string => {
   if (!ctx.flags.ariaHiddenMarkersEnabled || !el || el.nodeType !== Node.ELEMENT_NODE) return '';
   if (el.getAttribute('aria-hidden') !== 'true') return '';
   const t = cleanInline(el.textContent || '');
-  if (!t || !/[\p{L}\p{N}]/u.test(t)) return '';
+  if (!t || !/[\p{L}\p{N}]/u.test(t) || isCurrencyAmountFragment(el, t)) return '';
   // Short markers (step numbers, badges, percentages) keep AI_VISUAL_ONLY.
   if (
     t.length <= ctx.config.longAriaHiddenThreshold &&
@@ -83,7 +109,7 @@ export const getAriaHiddenVisualNote = (ctx: ExtractContext, el: Element): strin
 export const getStepNumberNote = (ctx: ExtractContext, el: Element): string => {
   if (!ctx.flags.stepMarkersEnabled || !el || el.nodeType !== Node.ELEMENT_NODE) return '';
   const t = cleanInline(el.textContent || '');
-  if (!isStepNumberLike(t)) return '';
+  if (!isStepNumberLike(t) || isCurrencyAmountFragment(el, t)) return '';
   return `<!-- AI_STEP_MARKER: ${t} -->`;
 };
 
@@ -133,10 +159,16 @@ export const renderInlineChildren = (
         continue;
       }
     }
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag) || ['checkbox', 'radio', 'switch', 'combobox', 'listbox'].includes(c.getAttribute('role') || '')) {
+    const role = c.getAttribute('role') || '';
+    const action = isActionInput(c);
+    if (!action && (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag) || ['checkbox', 'radio', 'switch', 'combobox', 'listbox'].includes(role))) {
       const control = renderControlState(ctx, c);
       if (control) { parts.push(control); continue; }
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) continue;
+    }
+    if (action || tag === 'BUTTON' || role === 'button' || (role === 'tab' && tag !== 'A')) {
+      parts.push(...renderButton(ctx, c, 0, { expandTabs: false, expandDropdowns: false }));
+      continue;
     }
     if (tag === 'BR') {
       parts.push('\n');
@@ -148,8 +180,8 @@ export const renderInlineChildren = (
       const realImg = findFirstImgInAnchor(c);
       const onlyImg = realImg && isAnchorContentOnlyImage(c);
       if (realImg && onlyImg) {
-        const alt = cleanInline(realImg.getAttribute('alt') || realImg.getAttribute('aria-label') || '');
         const src = resolveLazyImageSrc(realImg).src;
+        const alt = getImageSemanticLabel(realImg, src);
         if (shouldSkipImage(src, alt, config)) continue;
         if (config.typeLinkedImages) {
           const cls = classifyLink(href, alt, true);
@@ -162,8 +194,8 @@ export const renderInlineChildren = (
             continue;
           }
         }
-        if (src) parts.push(`[![${esc(ctx, alt || 'image')}](${src})](${href})`);
-        else parts.push(`[image](${href})`);
+        if (src && !isLargeEmbeddedImage(src)) parts.push(`[![${esc(ctx, alt || 'image')}](${src})](${href})`);
+        else parts.push(`[${esc(ctx, alt || 'image')}](${href})`);
         continue;
       }
       let text = amazonLinkLabel(c, collectAnchorText(c));
@@ -201,11 +233,13 @@ export const renderInlineChildren = (
       continue;
     }
     if (tag === 'IMG') {
-      const alt = cleanInline(c.getAttribute('alt') || c.getAttribute('aria-label') || '');
       const { src, candidates } = resolveLazyImageSrc(c);
+      const alt = getImageSemanticLabel(c, src);
       if (shouldSkipImage(src, alt, config)) continue;
       if (alt || src) {
-        parts.push(`![${esc(ctx, alt || 'image')}](${src})`);
+        parts.push(isLargeEmbeddedImage(src)
+          ? `[Embedded image: ${esc(ctx, alt || 'image')}]`
+          : `![${esc(ctx, alt || 'image')}](${src})`);
         ctx.appendix.images++;
         if (config.emitImageSrcsetCandidatesComment && candidates.length > 1) {
           parts.push(`<!-- AI_IMAGE_CANDIDATES: ${candidates.join(' | ')} -->`);
@@ -216,10 +250,12 @@ export const renderInlineChildren = (
     if (tag === 'PICTURE') {
       const { src, candidates } = resolvePictureSrc(c);
       const ii = c.querySelector('img');
-      const alt = ii ? cleanInline(ii.getAttribute('alt') || '') : '';
+      const alt = ii ? getImageSemanticLabel(ii, src) : '';
       if (shouldSkipImage(src, alt, config)) continue;
       if (src) {
-        parts.push(`![${esc(ctx, alt || 'image')}](${src})`);
+        parts.push(isLargeEmbeddedImage(src)
+          ? `[Embedded image: ${esc(ctx, alt || 'image')}]`
+          : `![${esc(ctx, alt || 'image')}](${src})`);
         ctx.appendix.images++;
         if (config.emitImageSrcsetCandidatesComment && candidates.length > 1) {
           parts.push(`<!-- AI_IMAGE_CANDIDATES: ${candidates.join(' | ')} -->`);
@@ -235,21 +271,6 @@ export const renderInlineChildren = (
     if (isBadge(ctx, c)) {
       const t = renderInlineChildren(ctx, c);
       if (t) parts.push(`[Badge: ${esc(ctx, t)}]`);
-      continue;
-    }
-    if (
-      tag === 'BUTTON' ||
-      c.getAttribute('role') === 'button' ||
-      c.getAttribute('role') === 'tab' ||
-      c.getAttribute('role') === 'combobox'
-    ) {
-      const t = getButtonFallbackLabel(c);
-      const vis = getButtonVisibilityNote(c);
-      const note = vis ? ` | ${vis}` : '';
-      const eh = findEnclosingHref(c);
-      if (eh && t) parts.push(`[CTA Button: ${esc(ctx, t)}](${eh})`);
-      else if (isDropdownButton(c)) parts.push(`[Dropdown Button: ${t}${note}]`);
-      else parts.push(`[Button: ${t}${note}]`);
       continue;
     }
     if (INLINE_FORMATTING_TAGS.has(tag)) {
@@ -280,6 +301,14 @@ export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: nu
   const method = (form.getAttribute('method') || 'GET').toUpperCase();
   const formName = form.getAttribute('name') || form.getAttribute('id') || '';
   const allControls = [...form.querySelectorAll<HTMLElement>('input, textarea, select, button')];
+  // Product sliders use a same-page GET <form> around each card, sometimes
+  // with one unnamed button. It is a visual wrapper, not a real user-input
+  // form: keep the entire card but omit redundant form/appendix metadata.
+  if (method === 'GET' && action === location.href && allControls.every((c) =>
+    c.tagName === 'BUTTON' && !c.getAttribute('name'))
+  ) {
+    return [...form.childNodes].flatMap(child => renderNode(ctx, child, depth));
+  }
   const visibleFields: FormFieldRecord[] = [];
   const hiddenFields: FormFieldRecord[] = [];
   allControls.forEach((c) => {
@@ -353,6 +382,21 @@ export const renderTable = (ctx: ExtractContext, table: HTMLTableElement, depth:
     )
     .filter((r) => r.length);
   if (!rd.length) return lines;
+  // Some dense scoreboards render a single visual metric as three physical
+  // table cells: LH, /, DN (and GPM, /, XPM). Preserve the pairing when the
+  // slash is an invariant separator in the header AND every data row.
+  // Do not merge arbitrary adjacent data or tables without a real header.
+  if (hr.length && rd.length > 1) {
+    for (let col = rd[0]!.length - 2; col >= 1; col--) {
+      if (rd[0]![col]?.trim() !== '/' ||
+          !rd.every(row => row.length > col + 1 && row[col]?.trim() === '/' &&
+            !!row[col - 1]?.trim() && !!row[col + 1]?.trim())) continue;
+      for (const row of rd) {
+        const combined = `${row[col - 1]}/${row[col + 1]}`;
+        row.splice(col - 1, 3, combined);
+      }
+    }
+  }
   const mc = Math.max(...rd.map((r) => r.length));
   const nr = rd.map((r) => {
     const cp = [...r];
@@ -625,13 +669,17 @@ export const renderButton = (
   ctx: ExtractContext,
   btn: HTMLElement,
   depth: number,
-  opts: ResolvedRenderOptions,
+  opts: Pick<ResolvedRenderOptions, 'expandTabs' | 'expandDropdowns'>,
 ): string[] => {
   const lines: string[] = [];
   const pfx = INDENT.repeat(depth);
   const text = getButtonFallbackLabel(btn);
   const visibility = getButtonVisibilityNote(btn);
-  const visNote = visibility ? ` | ${visibility}` : '';
+  const native = btn.tagName === 'INPUT' || btn.tagName === 'BUTTON' ? btn as HTMLInputElement | HTMLButtonElement : null;
+  const type = native && (native.form || native.hasAttribute('type')) ? native.type : '';
+  const typeNote = ['submit', 'reset', 'image'].includes(type) ? ` | type:${type}` : '';
+  const disabled = btn.matches(':disabled,[aria-disabled="true"]') ? ' | disabled' : '';
+  const stateNote = typeNote + disabled + (visibility ? ` | ${visibility}` : '');
   const bid = btn.dataset.aiExporterButtonId || '';
   const did = btn.dataset.aiExporterDropdownId || '';
   const tp = ctx.state.tabPanelsByButtonId.get(bid);
@@ -639,18 +687,22 @@ export const renderButton = (
   // Tab with captured panel content.
   if (tp && opts.expandTabs) {
     const active = ctx.state.initiallyActiveTabs.has(btn) ? ' | active' : '';
-    lines.push(`${pfx}[Tab Button: ${text}${active}${visNote}]`, '', `${pfx}<!-- AI: TAB PANEL START: ${text} -->`, '');
+    lines.push(`${pfx}[Tab Button: ${text}${active}${stateNote}]`, '', `${pfx}<!-- AI: TAB PANEL START: ${text} -->`, '');
     if (tp.lines && tp.lines.length) lines.push(...tp.lines);
     else if (tp.text) lines.push(tp.text);
     lines.push('', `${pfx}<!-- AI: TAB PANEL END: ${text} -->`, '');
     return lines;
   }
   // Dropdown button.
-  if (isDropdownButton(btn)) {
+  const eh = findEnclosingHref(btn);
+  const link = eh ? `(${eh})` : '';
+  if (eh) ctx.appendix.links++;
+  const popup = btn.getAttribute('aria-haspopup');
+  if (isDropdownButton(btn) || popup === 'true') {
     const exp = btn.getAttribute('aria-expanded');
-    const pop = btn.getAttribute('aria-haspopup') || 'menu';
+    const pop = !popup || popup === 'true' ? 'menu' : popup;
     lines.push(
-      `${pfx}[Dropdown Button: ${text} | popup:${pop}${exp !== null ? ` | expanded:${exp}` : ''}${visNote}]`,
+      `${pfx}[Dropdown Button: ${text} | popup:${pop}${exp !== null ? ` | expanded:${exp}` : ''}${stateNote}]${link}`,
     );
     if (dp && opts.expandDropdowns) {
       lines.push('', `${pfx}<!-- AI: DROPDOWN PANEL START: ${text} -->`, '');
@@ -659,25 +711,21 @@ export const renderButton = (
     }
     return lines;
   }
-  // CTA button inside <a href>.
-  const eh = findEnclosingHref(btn);
-  if (eh && text) {
-    lines.push(`${pfx}[CTA Button: ${esc(ctx, text)}](${eh})`);
-    return lines;
-  }
   // Known or explicitly declared tab without a captured panel.
   if (!isInsideNonTabWidget(btn) &&
       ((bid && ctx.state.knownTabButtonIds.has(bid)) ||
        btn.getAttribute('role') === 'tab' ||
        ['tab', 'pill'].includes(btn.getAttribute('data-bs-toggle') || btn.getAttribute('data-toggle') || ''))) {
     const active = ctx.state.initiallyActiveTabs.has(btn) ? ' | active' : '';
-    lines.push(`${pfx}[Tab Button: ${text}${active}${visNote}]`);
+    lines.push(`${pfx}[Tab Button: ${text}${active}${stateNote}]${link}`);
     return lines;
   }
   if (btn.hasAttribute('aria-pressed')) {
-    lines.push(`${pfx}[Toggle Button: ${text} | pressed:${btn.getAttribute('aria-pressed')}${visNote}]`);
+    lines.push(`${pfx}[Toggle Button: ${text} | pressed:${btn.getAttribute('aria-pressed')}${stateNote}]${link}`);
   } else {
-    lines.push(`${pfx}[Button: ${text}${visNote}]`);
+    const expanded = btn.getAttribute('aria-expanded');
+    const label = eh ? `CTA Button: ${esc(ctx, text)}` : `Button: ${text}`;
+    lines.push(`${pfx}[${label}${expanded === null ? '' : ` | expanded:${expanded}`}${stateNote}]${link}`);
   }
   return lines;
 };
@@ -716,7 +764,26 @@ export const renderNode = (
   const el = node as HTMLElement;
   const tag = el.tagName;
   if (isSkippable(el, config)) return lines;
-  if (!config.includeHiddenMeaningfulText && !isContentVisible(el)) return lines;
+  if (!config.includeHiddenMeaningfulText && !isContentVisible(el)) {
+    // Adjacent disclosure rows are already in the DOM but hidden behind a
+    // collapsed toggle. Read their existing text without clicking on
+    // potentially consequential controls in authenticated applications.
+    const previous = el.previousElementSibling;
+    if (el.getAttribute('role') === 'row' && previous?.getAttribute('role') === 'row' &&
+        queryAllDeep(previous, '[aria-expanded="false"]', config.traverseShadowDom).length) {
+      const text = cleanBlock(el.textContent || '');
+      if (text) {
+        lines.push('<!-- AI: COLLAPSED ROW DETAILS (present in DOM; not opened) -->',
+          `**Collapsed details (not visible):** ${text}`);
+        for (const anchor of queryAllDeep(el, 'a[href]', config.traverseShadowDom)) {
+          const href = absUrl(anchor.getAttribute('href') || '');
+          const label = cleanInline(collectAnchorText(anchor) || anchor.getAttribute('aria-label') || '');
+          if (href && label) lines.push(`- [${esc(ctx, label)}](${href})`);
+        }
+      }
+    }
+    return lines;
+  }
   if (opts.skipCapturedTabPanels && ctx.state.capturedTabPanelElements.has(el)) {
     lines.push('', '<!-- AI: TAB PANEL ORIGINAL LOCATION SKIPPED -->', '');
     return lines;
@@ -730,6 +797,17 @@ export const renderNode = (
     return lines;
   }
   const pfx = INDENT.repeat(depth);
+  // Semantic dates on Web Components (including dateboxes nested within
+  // calendar cards) must survive Shadow DOM traversal and stay associated
+  // with their action. Skip duplicates on descendant dateboxes.
+  const date = el.getAttribute('date');
+  if (tag.includes('-') && date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    let duplicate = false;
+    for (let ancestor = composedParent(el); ancestor; ancestor = composedParent(ancestor)) {
+      if (ancestor.getAttribute('date') === date) { duplicate = true; break; }
+    }
+    if (!duplicate) lines.push(`${pfx}**Date:** ${date}`);
+  }
   if (isNativeSelectMirror(el)) return lines;
   const adjacentControl = el.children.length === 1 ? el.firstElementChild : null;
   if (adjacentControl && getAdjacentCheckboxCaption(adjacentControl)) {
@@ -748,6 +826,7 @@ export const renderNode = (
   }
   // Controls expose live properties (selectedOptions, checked, value), not textContent.
   // Render once, including on settings pages that have no enclosing <form>.
+  if (isActionInput(el)) return renderButton(ctx, el, depth, opts);
   const control = renderControlState(ctx, el);
   if (control) return [`${pfx}${control}`];
   // Never print all option labels as though they were the chosen value.
@@ -769,13 +848,21 @@ export const renderNode = (
     }
   }
 
+  // Some apps use <main> exclusively for the tab bar and render the actual
+  // article as a sibling. Do not put a misleading main-end marker before all
+  // of the page's real content in that case.
+  const misplacedMain = tag === 'MAIN' && getPrimaryContentRoot() === document.body;
+  const role = el.getAttribute('role');
+  const region = tag === 'NAV' || role === 'navigation' ? 'NAVIGATION'
+    : tag === 'DIALOG' || role === 'dialog' || role === 'alertdialog' ? 'DIALOG'
+    : role === 'toolbar' ? 'TOOLBAR' : '';
   if (opts.includeRegionMarkers) {
     if (tag === 'HEADER') lines.push('', '<!-- AI: HEADER START -->', '');
     if (tag === 'FOOTER') lines.push('', '<!-- AI: FOOTER START -->', '');
-    if (tag === 'MAIN') lines.push('', '<!-- AI: MAIN CONTENT START -->', '');
-    if (tag === 'NAV') {
-      const nl = el.getAttribute('aria-label') || getOwnText(el) || 'Navigation';
-      lines.push('', `<!-- AI: NAVIGATION START: ${cleanInline(nl)} -->`, '');
+    if (tag === 'MAIN' && !misplacedMain) lines.push('', '<!-- AI: MAIN CONTENT START -->', '');
+    if (region) {
+      const name = getAriaName(el) || (region === 'NAVIGATION' ? getOwnText(el) || 'Navigation' : '');
+      lines.push('', `<!-- AI: ${region} START${name ? ': ' + name : ''} -->`, '');
     }
   }
 
@@ -832,10 +919,12 @@ export const renderNode = (
   if (tag === 'PICTURE') {
     const { src, candidates } = resolvePictureSrc(el);
     const ii = el.querySelector('img');
-    const alt = ii ? cleanInline(ii.getAttribute('alt') || '') : '';
+    const alt = ii ? getImageSemanticLabel(ii, src) : '';
     if (shouldSkipImage(src, alt, config)) return lines;
     if (src) {
-      lines.push(`${pfx}![${esc(ctx, alt || 'image')}](${src})`);
+      lines.push(isLargeEmbeddedImage(src)
+        ? `${pfx}[Embedded image: ${esc(ctx, alt || 'image')}]`
+        : `${pfx}![${esc(ctx, alt || 'image')}](${src})`);
       ctx.appendix.images++;
       if (config.emitImageSrcsetCandidatesComment && candidates.length > 1) {
         lines.push(`${pfx}<!-- AI_IMAGE_CANDIDATES: ${candidates.join(' | ')} -->`);
@@ -845,7 +934,10 @@ export const renderNode = (
   }
   if (tag === 'DL') {
     lines.push('');
-    for (const c of el.children) {
+    // HTML permits a div around each term/value group. Do not descend into
+    // nested lists or pick up the same definition twice.
+    for (const c of el.querySelectorAll(':scope > dt, :scope > dd, :scope > div > dt, :scope > div > dd')) {
+      if (isSkippable(c, config) || (!config.includeHiddenMeaningfulText && !isContentVisible(c))) continue;
       if (c.tagName === 'DT') {
         const t = renderInlineChildren(ctx, c);
         if (t) lines.push(`${pfx}**${t}**`);
@@ -893,7 +985,8 @@ export const renderNode = (
     return title && el.classList.contains('a-expander-header') ? ['', `${pfx}### ${esc(ctx, title)}`, ''] : [];
   }
 
-  if (/^H[1-6]$/.test(tag)) {
+  // An accordion heading can be the tab itself. Its captured panel is emitted by renderButton.
+  if (/^H[1-6]$/.test(tag) && role !== 'tab') {
     const level = Number(tag.slice(1));
     const t = renderInlineChildren(ctx, el);
     if (t) {
@@ -941,14 +1034,14 @@ export const renderNode = (
       lines.push(t);
       lines.push('');
     }
-  } else if (tag === 'A') {
+  } else if (tag === 'A' && role !== 'button') {
     const href = absUrl(el.getAttribute('href') || '');
     if (!href || isWordPressNoiseLink(href, config)) return lines;
     const ri = findFirstImgInAnchor(el);
     const oi = ri && isAnchorContentOnlyImage(el);
     if (ri && oi) {
-      const alt = cleanInline(ri.getAttribute('alt') || ri.getAttribute('aria-label') || '');
       const src = resolveLazyImageSrc(ri).src;
+      const alt = getImageSemanticLabel(ri, src);
       if (shouldSkipImage(src, alt, config)) return lines;
       let rendered = false;
       if (config.typeLinkedImages) {
@@ -966,7 +1059,9 @@ export const renderNode = (
       }
       if (!rendered) {
         if (src) {
-          lines.push(`${pfx}- [![${esc(ctx, alt || 'image')}](${src})](${href})`);
+          lines.push(isLargeEmbeddedImage(src)
+            ? `${pfx}- [${esc(ctx, alt || 'image')}](${href})`
+            : `${pfx}- [![${esc(ctx, alt || 'image')}](${src})](${href})`);
           ctx.appendix.images++;
         } else {
           lines.push(`${pfx}- [${esc(ctx, alt || 'image')}](${href})`);
@@ -1008,11 +1103,13 @@ export const renderNode = (
   ) {
     lines.push(...renderButton(ctx, el, depth, opts));
   } else if (tag === 'IMG') {
-    const alt = cleanInline(el.getAttribute('alt') || el.getAttribute('aria-label') || '');
     const { src, candidates } = resolveLazyImageSrc(el);
+    const alt = getImageSemanticLabel(el, src);
     if (shouldSkipImage(src, alt, config)) return lines;
     if (alt || src) {
-      lines.push(`${pfx}![${esc(ctx, alt || 'image')}](${src})`);
+      lines.push(isLargeEmbeddedImage(src)
+        ? `${pfx}[Embedded image: ${esc(ctx, alt || 'image')}]`
+        : `${pfx}![${esc(ctx, alt || 'image')}](${src})`);
       ctx.appendix.images++;
       if (config.emitImageSrcsetCandidatesComment && candidates.length > 1) {
         lines.push(`${pfx}<!-- AI_IMAGE_CANDIDATES: ${candidates.join(' | ')} -->`);
@@ -1126,8 +1223,8 @@ export const renderNode = (
     for (const c of el.shadowRoot.childNodes) lines.push(...renderNode(ctx, c, depth, opts));
   }
   if (opts.includeRegionMarkers) {
-    if (tag === 'NAV') lines.push('', '<!-- AI: NAVIGATION END -->', '');
-    if (tag === 'MAIN') lines.push('', '<!-- AI: MAIN CONTENT END -->', '');
+    if (region) lines.push('', `<!-- AI: ${region} END -->`, '');
+    if (tag === 'MAIN' && !misplacedMain) lines.push('', '<!-- AI: MAIN CONTENT END -->', '');
     if (tag === 'HEADER') lines.push('', '<!-- AI: HEADER END -->', '');
     if (tag === 'FOOTER') lines.push('', '<!-- AI: FOOTER END -->', '');
   }

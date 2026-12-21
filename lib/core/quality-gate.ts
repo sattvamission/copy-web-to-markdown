@@ -4,6 +4,32 @@
 // Ported from Rev-032v2 prototype (Section 40 + technical metrics from 41).
 
 import { cleanBlock, cleanInline } from './utils';
+import { isContentVisible } from './dom';
+
+// body.innerText does not cross Shadow DOM and may report a tiny baseline for
+// a fully loaded web-component dashboard. Read visible text nodes from both
+// light and open shadow trees, but never follow slots twice or read hidden
+// panels, menus, script/template payloads or SVG markup.
+export const readComposedVisibleText = (root: Element): string => {
+  const fragments: string[] = [];
+  const visit = (node: Node, depth: number): void => {
+    if (depth > 160) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const value = cleanInline(node.textContent);
+      if (value) fragments.push(value);
+      return;
+    }
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const element = node as Element;
+      if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG'].includes(element.tagName) ||
+          !isContentVisible(element)) return;
+      if (element.shadowRoot) visit(element.shadowRoot, depth + 1);
+    }
+    for (const child of node.childNodes) visit(child, depth + 1);
+  };
+  visit(root, 0);
+  return cleanBlock(fragments.join(' '));
+};
 import type { AppendixData, QualityRatioStatus, ResolvedConfig } from '../types';
 
 export interface QualityMetricsBlock {
@@ -12,22 +38,53 @@ export interface QualityMetricsBlock {
   ratioStatus: QualityRatioStatus;
 }
 
+// A Markdown URL can be 200+ characters while its visible anchor label is
+// only a few words. Comparing raw Markdown bytes with body.innerText caused
+// false OVER-EXTRACTED-NOISE warnings across article, wiki and shop pages.
+// This conservative text-size estimate removes URL destinations, synthetic
+// comments and Markdown punctuation but keeps actual headings, data and code.
+const estimatedSemanticLength = (markdown: string): number =>
+  markdown
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/(?:https?:\/\/|mailto:|tel:)[^\s)\]>]+/gi, '')
+    .replace(/[!`*_#\[\]()|>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim().length;
+
 export const buildQualityMetricsBlock = (
   config: ResolvedConfig,
   appendix: AppendixData,
   mainRenderText: string,
   baselineText: string,
+  baselineIsComposed = false,
+  capturedTabContentChars = 0,
 ): QualityMetricsBlock => {
   const ratio = baselineText.length > 0 ? mainRenderText.length / baselineText.length : 1;
+  // Captured tabs intentionally add content that was hidden from body.innerText
+  // at baseline. Do not flag this legitimate expansion as excess page noise.
+  const nonTabChars = Math.max(0, mainRenderText.length - capturedTabContentChars);
+  const nonTabRatio = baselineText.length > 0 ? nonTabChars / baselineText.length : 1;
+  const semanticChars = estimatedSemanticLength(mainRenderText);
+  const semanticRatio = baselineText.length > 0 ? semanticChars / baselineText.length : 1;
+  const estimatedTabSemanticChars = mainRenderText.length > 0
+    ? capturedTabContentChars * semanticChars / mainRenderText.length : 0;
+  const semanticNonTabRatio = baselineText.length > 0
+    ? Math.max(0, semanticChars - estimatedTabSemanticChars) / baselineText.length : 1;
   let status: QualityRatioStatus = 'OK';
-  if (ratio < config.minMainRenderToBodyRatio) status = 'UNDER-EXTRACTED';
-  else if (ratio > config.maxMainRenderToBodyRatio) status = 'OVER-EXTRACTED-NOISE';
+  if (semanticRatio < config.minMainRenderToBodyRatio) status = 'UNDER-EXTRACTED';
+  else if (semanticNonTabRatio > config.maxMainRenderToBodyRatio) status = 'OVER-EXTRACTED-NOISE';
   if (!config.qualityCheckEnabled) return { lines: [], ratio, ratioStatus: status };
   const ls = [
     `<!-- AI: QUALITY METRICS -->`,
     `<!-- main_render_chars: ${mainRenderText.length} -->`,
-    `<!-- body_inner_text_chars (baseline): ${baselineText.length} -->`,
+    `<!-- ${baselineIsComposed ? 'composed_visible_text_chars' : 'body_inner_text_chars'} (baseline): ${baselineText.length} -->`,
     `<!-- main_to_body_ratio: ${ratio.toFixed(3)} -->`,
+    `<!-- semantic_to_body_ratio: ${semanticRatio.toFixed(3)} -->`,
+    ...(capturedTabContentChars > 0 ? [
+      `<!-- captured_tab_content_chars: ${capturedTabContentChars} -->`,
+      `<!-- non_tab_to_body_ratio: ${nonTabRatio.toFixed(3)} -->`,
+      `<!-- non_tab_semantic_ratio: ${semanticNonTabRatio.toFixed(3)} -->`,
+    ] : []),
     `<!-- ratio_status: ${status} -->`,
     `<!-- profile: ${config.activeProfile} -->`,
     `<!-- headings: ${appendix.headings} -->`,
@@ -41,11 +98,10 @@ export const buildQualityMetricsBlock = (
   ];
   if (status === 'OVER-EXTRACTED-NOISE') {
     ls.push(
-      `<!-- WARNING: main render is ${ratio.toFixed(2)}x of body innerText. -->`,
-      `<!-- Consider: aggressiveCleanup=true, stripNoisyAttributesInLinkText=true, filterDecorativeImages=true. -->`,
+      `<!-- WARNING: estimated semantic text is ${semanticNonTabRatio.toFixed(2)}x the visible baseline (excluding captured tabs). Check for duplicated content. -->`,
     );
   } else if (status === 'UNDER-EXTRACTED') {
-    ls.push(`<!-- WARNING: main render captured only ${(ratio * 100).toFixed(1)}% of baseline. -->`);
+    ls.push(`<!-- WARNING: estimated semantic text captured only ${(semanticRatio * 100).toFixed(1)}% of visible baseline. -->`);
   }
   ls.push('');
   return { lines: ls, ratio, ratioStatus: status };

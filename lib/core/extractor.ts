@@ -38,6 +38,7 @@ import {
 import {
   buildNoscriptFallback,
   buildQualityMetricsBlock,
+  readComposedVisibleText,
   buildTechnicalCompletenessBlock,
   buildVisibleTextFallback,
 } from './quality-gate';
@@ -183,10 +184,57 @@ export const restoreDetailsElementsSafely = (ctx: ExtractContext): void => {
 
 // --- Lazy-load activation (Section 14) ---
 
+const chatTurnSelector = '[data-turn-key], article[data-testid^="conversation-turn-"]';
+
+async function captureChatTurns(ctx: ExtractContext, pane: HTMLElement): Promise<string[]> {
+  const start = pane.scrollTop;
+  const messages = new Map<string, string[]>();
+  const baseline: string[] = [];
+  const expandLabel = /^(?:show (?:more|full (?:message|text))|read more|expand (?:message|text)|показать (?:ещ[её]|полностью|(?:сообщение|текст) (?:целиком|полностью))|читать (?:далее|полностью)|развернуть(?: сообщение| текст)?)$/iu;
+  try {
+    let checkedBottom = false;
+    for (;;) {
+      if (!pane.isConnected || !pane.clientHeight) throw new Error('Chat viewport disappeared');
+      const bounds = pane.getBoundingClientRect();
+      for (const turn of pane.querySelectorAll<HTMLElement>(chatTurnSelector)) {
+        const rect = turn.getBoundingClientRect();
+        const key = turn.dataset.turnKey || turn.dataset.testid;
+        if (!key || messages.has(key) || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
+        for (const button of turn.querySelectorAll<HTMLElement>('button,[role="button"]')) {
+          if ([button.innerText, button.getAttribute('aria-label'), button.title].some(label => expandLabel.test(label?.trim() || ''))) {
+            button.click();
+            await sleep(ctx.config.lazyScrollWaitMs);
+          }
+        }
+        resetComputedStyleCache();
+        const lines = renderNode(ctx, turn, 0);
+        if (lines.some(line => line.trim())) {
+          messages.set(key, lines);
+          baseline.push(turn.innerText);
+        }
+      }
+      const bottom = pane.scrollHeight - pane.clientHeight;
+      if (pane.scrollTop >= bottom - 1) {
+        if (checkedBottom) break;
+        checkedBottom = true;
+        await sleep(ctx.config.lazyScrollExtraIdleMs);
+      } else {
+        checkedBottom = false;
+        pane.scrollTo({top: Math.min(bottom, pane.scrollTop + Math.max(1, Math.floor(pane.clientHeight * 0.75))), behavior: 'instant'});
+        await sleep(ctx.config.lazyScrollWaitMs);
+      }
+    }
+    if (!messages.size) throw new Error('No chat messages could be captured');
+    ctx.state.baselineBodyText = baseline.join('\n');
+    return Array.from(messages.values()).flatMap(lines => [...lines, '']);
+  } finally {
+    pane.scrollTo({top: start, behavior: 'instant'});
+  }
+}
+
 export const activateLazyLoad = async (ctx: ExtractContext): Promise<void> => {
-  const { config, state } = ctx;
+  const { config } = ctx;
   if (config.lazyLoadMode === 'none') return;
-  state.originalScrollPosition = { x: window.scrollX, y: window.scrollY };
   try {
     if (config.lazyLoadMode === 'safe') {
       for (let i = 1; i <= Math.max(1, config.lazySafeViewports); i++) {
@@ -529,11 +577,23 @@ export const runExtractor = async (
     // ratio, not just the output.
     const spaReadiness = await waitForSpaContentReady(ctx);
 
+    // Opening details above the viewport can already move scrollY via scroll anchoring.
+    state.originalScrollPosition = { x: window.scrollX, y: window.scrollY };
     expandDetailsElementsSafely(ctx);
     await sleep(80);
-    state.baselineBodyText = cleanBlock(document.body.innerText || document.body.textContent || '');
+    // body.innerText ignores text inside the open Shadow DOM of custom
+    // elements. Compare like-for-like visible content on component-heavy apps.
+    const baselineUsesShadow = !!document.body.querySelector('*')?.shadowRoot ||
+      [...document.body.querySelectorAll('*')].some(el => !!el.shadowRoot);
+    state.baselineBodyText = baselineUsesShadow
+      ? readComposedVisibleText(document.body)
+      : cleanBlock(document.body.innerText || document.body.textContent || '');
 
-    await activateLazyLoad(ctx);
+    const chatPane = location.hostname === 'chatgpt.com'
+      ? document.querySelector<HTMLElement>('.thread-scroll-container')
+      : null;
+    const chatLines = chatPane?.querySelector(chatTurnSelector) ? await captureChatTurns(ctx, chatPane) : null;
+    if (!chatLines) await activateLazyLoad(ctx);
     resetComputedStyleCache();
     // Snapshot selected navigation tabs before any safe tab clicks. A widget's
     // restored DOM can differ from the user's original selection.
@@ -545,8 +605,8 @@ export const runExtractor = async (
           state.initiallyActiveTabs.add(el);
         }
       });
-    await extractTabPanels(ctx);
-    await extractDropdownPanels(ctx);
+    if (!chatLines) await extractTabPanels(ctx);
+    if (!chatLines) await extractDropdownPanels(ctx);
     resetComputedStyleCache();
 
     const sdLines = buildStructuredDataSection(config);
@@ -573,11 +633,13 @@ export const runExtractor = async (
     // capture, so panel rendering can never consume the window.
     const pageTitle = cleanInline(amazonProductRoot()?.querySelector('#productTitle')?.textContent || document.title);
     state.pendingTitleDedupe = pageTitle;
-    const bodyLines = renderNode(ctx, amazonProductRoot() || document.body, 0);
+    const bodyLines = chatLines ?? renderNode(ctx, amazonProductRoot() || document.body, 0);
     bodyLines.push(...missingAmazonImageDescriptions(bodyLines.join('\n')));
     const mrt = bodyLines.join('\n');
 
-    const qm = buildQualityMetricsBlock(config, appendix, mrt, state.baselineBodyText);
+    const capturedTabChars = [...state.tabPanelsByButtonId.values()].reduce((total, panel) =>
+      total + (panel.lines?.join('\n').length ?? panel.text?.length ?? 0), 0);
+    const qm = buildQualityMetricsBlock(config, appendix, mrt, state.baselineBodyText, baselineUsesShadow, capturedTabChars);
     const tqm = buildTechnicalCompletenessBlock(config);
     const vtf = buildVisibleTextFallback(config, mrt, state.baselineBodyText);
     const nsf = buildNoscriptFallback(config, mrt, state.baselineBodyText);
