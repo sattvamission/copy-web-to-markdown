@@ -503,7 +503,7 @@ export class BridgeClient {
         .catch(() => false));
     return hasAccess ? null : {
       code: 'PERMISSION_REQUIRED',
-      message: `Page2AI has no access to ${hostname}: turn the Agent Bridge switch in the Page2AI popup off and on to grant site access`,
+      message: `Copy Web to Markdown has no access to ${hostname}. Turn Agent Bridge off and on to grant site access.`,
     };
   }
 

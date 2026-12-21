@@ -45,7 +45,7 @@ need_repo() {
 
 cmd_check() {
   local dir=$1 version=$2 f listed line
-  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{7}$ ]] || die "check: the version must look like 1.5.0+abc1234, got '$version'"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?\+[0-9a-f]{7}$ ]] || die "check: the version must look like 1.5.0+abc1234 or 1.7.0-15+abc1234, got '$version'"
   for f in "${FILES[@]}"; do
     [ -f "$dir/$f" ] || die "check: $dir/$f is missing"
   done
@@ -92,8 +92,10 @@ cmd_plan() {
 cmd_attach() {
   local tag=$1 dir=$2 version=$3 json f digest
   local -a todo=()
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "attach: the tag must look like v1.5.0, got '$tag'"
-  [[ "$version" == "${tag#v}+"* ]] || die "attach: build $version is not a build of $tag"
+  # npm uses a numeric suffix (1.7.0-15) for the extension's fourth component (v1.7.0.15).
+  local package_version=${version%%+*}
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "attach: the tag must look like v1.5.0 or v1.7.0.15, got '$tag'"
+  [[ "$tag" == "v${package_version/-/.}" ]] || die "attach: build $version is not a build of $tag"
   cmd_check "$dir" "$version"
   need_repo
   json=$(gh api "repos/$REPO/releases/tags/$tag") || die "attach: $REPO has no published release $tag. The publish job creates it; read that job's log. Nothing attached."

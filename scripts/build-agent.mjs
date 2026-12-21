@@ -70,7 +70,7 @@ if (!iife.startsWith(head)) {
 }
 
 const banner = (use) =>
-  `// Page2AI agent script ${version} (${use}). MIT, https://github.com/igorsaevets/page2ai-extension/tree/main/agent\n` +
+  `// Page2AI agent script ${version} (${use}). MIT, https://github.com/sattvamission/copy-web-to-markdown/tree/main/agent\n` +
   `// Runs the Page2AI extractor in the page's main world and returns { markdown, status, title, url, log, ... }.\n`;
 
 // Both wrappers keep the bundle's `var` inside a function, so neither leaks a global of its own.

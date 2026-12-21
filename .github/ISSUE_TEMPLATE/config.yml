@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Documentation
-    url: https://igorsaevets.github.io/page2ai-docs/
-    about: Usage, FAQ and comparison with other tools
-  - name: Report a security issue (private)
-    url: https://github.com/igorsaevets/page2ai-extension/security/advisories/new
-    about: Never report vulnerabilities in a public issue
+  - name: Installation and usage
+    url: https://github.com/sattvamission/copy-web-to-markdown#readme
+    about: Install the extension and copy a page
+  - name: Report a security issue privately
+    url: https://github.com/sattvamission/copy-web-to-markdown/security/advisories/new
+    about: Keep vulnerabilities and private data out of public issues

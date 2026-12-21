@@ -6,7 +6,7 @@ body:
     id: url
     attributes:
       label: Page URL
-      description: The page where it happened. If the page is private, say so and attach a saved HTML file instead.
+      description: Use a public link or describe the type of private page. Remove personal data and tokens.
       placeholder: https://example.com/article
     validations:
       required: true
@@ -14,7 +14,7 @@ body:
     id: version
     attributes:
       label: Extension version and browser
-      placeholder: Page2AI 1.0.2, Chrome 139 / Firefox 141
+      placeholder: Copy Web to Markdown 1.7.0.15, Chrome 139 / Firefox 141
     validations:
       required: true
   - type: textarea
