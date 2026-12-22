@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0.17 — 2026-12-22
+
+- Copy long Grok conversations from the beginning by scrolling the message list and collecting each message before it leaves the page.
+- Show the number of messages collected and restore the original scroll position after copying.
+
 ## 1.7.0.16 — 2026-12-21
 
 - The popup, progress notices and copy results now use English in every browser locale. Copied pages keep their original language.

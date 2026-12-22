@@ -5,7 +5,7 @@ export default defineConfig({
   manifestVersion: 3,
   manifest: ({ mode, browser }) => ({
     name: 'Copy Web to Markdown',
-    version: '1.7.0.16',
+    version: '1.7.0.17',
     description: 'Copy a web page as Markdown, including headings, links, tables and controls. Optionally copy illustrations as a single PNG.',
     homepage_url: 'https://github.com/sattvamission/copy-web-to-markdown',
     // alarms: the Agent Bridge retries a server started later every 30 s; a setTimeout

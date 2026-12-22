@@ -762,6 +762,7 @@ export const renderNode = (
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return lines;
   const el = node as HTMLElement;
+  if (ctx.state.chatTranscript?.pane === el) return ctx.state.chatTranscript.lines;
   const tag = el.tagName;
   if (isSkippable(el, config)) return lines;
   if (!config.includeHiddenMeaningfulText && !isContentVisible(el)) {

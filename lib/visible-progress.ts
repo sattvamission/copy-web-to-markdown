@@ -66,6 +66,7 @@ export const createVisibleProgress = () => {
     update(step: string, message: string, level: ProgressLevel) {
       if (level === 'error') { set('Extraction failed', message, 'error'); return; }
       switch (step) {
+        case 'chat': set(copying, message); break;
         case 'spa-wait': set(copying, 'Waiting for the page to load…'); break;
         case 'lazy-load': set(copying, 'Loading deferred content…'); break;
         case 'tabs': case 'dropdowns': set(copying, 'Reading tabs and expandable sections…'); break;

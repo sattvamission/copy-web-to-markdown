@@ -185,22 +185,37 @@ export const restoreDetailsElementsSafely = (ctx: ExtractContext): void => {
 // --- Lazy-load activation (Section 14) ---
 
 const chatTurnSelector = '[data-turn-key], article[data-testid^="conversation-turn-"]';
+const grokTurnSelector = '[data-plane-row]:not([aria-hidden="true"])';
 
-async function captureChatTurns(ctx: ExtractContext, pane: HTMLElement): Promise<string[]> {
+async function captureChatTurns(ctx: ExtractContext, pane: HTMLElement, grok: boolean): Promise<string[]> {
   const start = pane.scrollTop;
+  const startedAtEnd = start > 0 && start + pane.clientHeight >= pane.scrollHeight - 1;
+  const conversation = location.pathname;
   const messages = new Map<string, string[]>();
   const baseline: string[] = [];
   const expandLabel = /^(?:show (?:more|full (?:message|text))|read more|expand (?:message|text)|показать (?:ещ[её]|полностью|(?:сообщение|текст) (?:целиком|полностью))|читать (?:далее|полностью)|развернуть(?: сообщение| текст)?)$/iu;
   try {
+    // Grok mounts only a window of the conversation, often starting at the last reply.
+    if (grok) {
+      ctx.progress('chat', 'Reading the conversation from the beginning…');
+      pane.scrollTo({ top: 0, behavior: 'instant' });
+      await sleep(ctx.config.lazyScrollWaitMs + ctx.config.lazyScrollExtraIdleMs);
+    }
     let checkedBottom = false;
+    let stalled = 0;
     for (;;) {
       if (!pane.isConnected || !pane.clientHeight) throw new Error('Chat viewport disappeared');
+      if (location.pathname !== conversation) throw new Error('The conversation changed while copying');
       const bounds = pane.getBoundingClientRect();
-      for (const turn of pane.querySelectorAll<HTMLElement>(chatTurnSelector)) {
+      const turns = [...pane.querySelectorAll<HTMLElement>(grok ? grokTurnSelector : chatTurnSelector)];
+      if (grok) turns.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      const previousCount = messages.size;
+      for (const turn of turns) {
         const rect = turn.getBoundingClientRect();
-        const key = turn.dataset.turnKey || turn.dataset.testid;
+        const key = grok ? turn.dataset.planeRow : turn.dataset.turnKey || turn.dataset.testid;
         if (!key || messages.has(key) || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
-        for (const button of turn.querySelectorAll<HTMLElement>('button,[role="button"]')) {
+        if (grok && !turn.querySelector('[data-testid="user-message"],[data-testid="assistant-message"],[data-message-bubble]')) continue;
+        for (const button of grok ? [] : turn.querySelectorAll<HTMLElement>('button,[role="button"]')) {
           if ([button.innerText, button.getAttribute('aria-label'), button.title].some(label => expandLabel.test(label?.trim() || ''))) {
             button.click();
             await sleep(ctx.config.lazyScrollWaitMs);
@@ -213,22 +228,28 @@ async function captureChatTurns(ctx: ExtractContext, pane: HTMLElement): Promise
           baseline.push(turn.innerText);
         }
       }
+      if (grok && messages.size !== previousCount) ctx.progress('chat', `Reading the conversation… ${messages.size} messages`);
       const bottom = pane.scrollHeight - pane.clientHeight;
       if (pane.scrollTop >= bottom - 1) {
-        if (checkedBottom) break;
+        if (checkedBottom && (!grok || messages.size === previousCount)) break;
         checkedBottom = true;
-        await sleep(ctx.config.lazyScrollExtraIdleMs);
+        await sleep(grok ? Math.max(600, ctx.config.lazyScrollExtraIdleMs) : ctx.config.lazyScrollExtraIdleMs);
       } else {
         checkedBottom = false;
-        pane.scrollTo({top: Math.min(bottom, pane.scrollTop + Math.max(1, Math.floor(pane.clientHeight * 0.75))), behavior: 'instant'});
+        const before = pane.scrollTop;
+        pane.scrollTo({top: Math.min(bottom, before + Math.max(1, Math.floor(pane.clientHeight * 0.75))), behavior: 'instant'});
         await sleep(ctx.config.lazyScrollWaitMs);
+        stalled = pane.scrollTop <= before && messages.size === previousCount ? stalled + 1 : 0;
+        if (stalled >= 5) throw new Error('The conversation stopped scrolling before the end');
       }
     }
     if (!messages.size) throw new Error('No chat messages could be captured');
     ctx.state.baselineBodyText = baseline.join('\n');
     return Array.from(messages.values()).flatMap(lines => [...lines, '']);
   } finally {
-    pane.scrollTo({top: start, behavior: 'instant'});
+    if (pane.isConnected && location.pathname === conversation) {
+      pane.scrollTo({top: grok && startedAtEnd ? pane.scrollHeight : start, behavior: 'instant'});
+    }
   }
 }
 
@@ -586,10 +607,14 @@ export const runExtractor = async (
       ? readComposedVisibleText(document.body)
       : cleanBlock(document.body.innerText || document.body.textContent || '');
 
-    const chatPane = location.hostname === 'chatgpt.com'
-      ? document.querySelector<HTMLElement>('.thread-scroll-container')
-      : null;
-    const chatLines = chatPane?.querySelector(chatTurnSelector) ? await captureChatTurns(ctx, chatPane) : null;
+    const grok = location.hostname === 'grok.com';
+    const chatPane = grok
+      ? document.querySelector<HTMLElement>('[data-testid="chat-transcript-scroller"]')
+      : location.hostname === 'chatgpt.com' ? document.querySelector<HTMLElement>('.thread-scroll-container') : null;
+    const chatLines = chatPane?.querySelector(grok ? grokTurnSelector : chatTurnSelector)
+      ? await captureChatTurns(ctx, chatPane, grok) : null;
+    // Replace only the virtualized transcript. Keep the surrounding controls once.
+    if (grok && chatPane && chatLines) state.chatTranscript = { pane: chatPane, lines: chatLines };
     if (!chatLines) await activateLazyLoad(ctx);
     resetComputedStyleCache();
     // Snapshot selected navigation tabs before any safe tab clicks. A widget's
@@ -630,7 +655,7 @@ export const runExtractor = async (
     // capture, so panel rendering can never consume the window.
     const pageTitle = cleanInline(amazonProductRoot()?.querySelector('#productTitle')?.textContent || document.title);
     state.pendingTitleDedupe = pageTitle;
-    const bodyLines = chatLines ?? renderNode(ctx, amazonProductRoot() || document.body, 0);
+    const bodyLines = chatLines && !grok ? chatLines : renderNode(ctx, amazonProductRoot() || document.body, 0);
     bodyLines.push(...missingAmazonImageDescriptions(bodyLines.join('\n')));
     const mrt = bodyLines.join('\n');
 

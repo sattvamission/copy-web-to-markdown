@@ -259,6 +259,7 @@ export interface TouchedDetailsRecord {
 
 // Mutable per-run state (Section 6 of the prototype).
 export interface ExtractorState {
+  chatTranscript?: { pane: HTMLElement; lines: string[] };
   tabPanelsByButtonId: Map<string, TabPanelCapture>;
   dropdownPanelsByButtonId: Map<string, DropdownPanelCapture>;
   capturedTabPanelElements: WeakSet<Element>;
