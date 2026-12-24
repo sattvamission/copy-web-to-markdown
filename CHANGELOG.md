@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.0.21 — 2026-12-24
+
+- Keep a numeric button value even when its digits also appear in the scale label. Preserve split counters and numbers displayed after a table cell's content.
+
+## 1.7.0.20 — 2026-12-24
+
+- Preserve ratings and counts displayed by buttons, accessible icons, web components and CSS in table cells.
+- Copy current values from progress bars, meters, sliders and SVG rating controls.
+
+## 1.7.0.19 — 2026-12-24
+
+- Handle pending browser requests rejected with `No SW` when an extension reload stops the previous service worker.
+
+## 1.7.0.18 — 2026-12-24
+
+- Keep visible scores, unrated markers and episode progress on MyAnimeList and other pages that use JavaScript links for editing.
+
 ## 1.7.0.17 — 2026-12-22
 
 - Copy long Grok conversations from the beginning by scrolling the message list and collecting each message before it leaves the page.

@@ -66,10 +66,32 @@ const format = (ctx: ExtractContext, label: string, value: string, disabled: boo
 export const renderControlState = (ctx: ExtractContext, el: Element): string | null => {
   const tag = el.tagName.toLowerCase();
   const role = (el.getAttribute('role') || '').toLowerCase();
+  const nativeRange = tag === 'meter' || tag === 'progress';
+  if (role === 'img' && !['input', 'textarea', 'select'].includes(tag)) {
+    const name = getAriaName(el);
+    if (name && !/\p{L}|\d/u.test((el as HTMLElement).innerText || '')) return safeText(ctx, name);
+  }
+  const ariaRange = ['meter', 'progressbar', 'slider', 'spinbutton'].includes(role);
+  const field = ['input', 'textarea', 'select'].includes(tag);
+  if (!field && !nativeRange && !ariaRange && !['checkbox', 'radio', 'switch', 'combobox', 'listbox'].includes(role)) return null;
   const disabled = (el as HTMLInputElement).disabled === true ||
     el.getAttribute('aria-disabled') === 'true';
-  const label = labelFor(el);
 
+  // A rendered bar or slider can have no text nodes at all. Never infer zero
+  // for an indeterminate bar, or use the fallback markup in place of its live value.
+  if (!field && (nativeRange || ariaRange)) {
+    const bar = el as HTMLMeterElement | HTMLProgressElement;
+    const current = nativeRange && el.hasAttribute('value') ? String(bar.value) : cleanInline(el.getAttribute('aria-valuenow'));
+    const max = nativeRange ? String(bar.max) : cleanInline(el.getAttribute('aria-valuemax'));
+    const description = cleanInline(el.getAttribute('aria-valuetext'));
+    if (!current && !description) return null;
+    const number = current && max ? current + '/' + max : current;
+    const detail = description || (role === 'progressbar' ? cleanInline((el as HTMLElement).innerText) : '');
+    const value = number && detail && detail !== number && detail !== current ? number + ' (' + detail + ')' : number || detail;
+    return format(ctx, getAriaName(el) || getDirectLabelText(el) || role || tag, value, disabled);
+  }
+
+  const label = labelFor(el);
   if (tag === 'select') {
     const select = el as HTMLSelectElement;
     const values = Array.from(select.selectedOptions)

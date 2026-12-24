@@ -16,6 +16,12 @@ export const UPDATE_POLL_MS = 5_000;
 // flight finishes; a stuck one does not hold the update past this.
 export const UPDATE_MAX_WAIT_MS = 120_000;
 
+// Chromium rejects calls from a worker it has already stopped during reload.
+// The replacement worker initializes separately. Never retry a stale tab operation.
+export function ignoreWorkerShutdown(error: unknown): void {
+  if ((error instanceof Error ? error.message : error) !== 'No SW') throw error;
+}
+
 export function reloadWhenIdle(isBusy: () => Promise<boolean>, reload: () => void): void {
   const started = Date.now();
   const tick = async (): Promise<void> => {

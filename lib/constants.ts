@@ -151,7 +151,7 @@ export const DEFAULTS: ExtractorConfig = {
     /^ok$/i,
   ],
   skipSelectors: [
-    'script', 'style', 'noscript', 'template', 'svg', 'canvas',
+    'script', 'style', 'noscript', 'template', 'svg[aria-hidden="true"]', 'canvas',
     'object', 'embed', '[data-ai-exporter-skip="true"]',
   ],
 };

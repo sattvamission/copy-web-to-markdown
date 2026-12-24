@@ -16,6 +16,7 @@ import {
   BRIDGE_ORIGINS,
 } from './messages';
 import type { ExtractResult } from './types';
+import { ignoreWorkerShutdown } from './update-reload';
 
 const BRIDGE_PROTOCOL = 'page2ai-bridge/2';
 const DEFAULT_PORT = 3025;
@@ -190,14 +191,14 @@ export class BridgeClient {
     this.enabled = true;
     this.reconnectAttempt = 0;
     // Made again on every start: Chrome may drop alarms on a browser restart.
-    void browser.alarms.create(RECONNECT_ALARM, { periodInMinutes: RECONNECT_ALARM_MINUTES });
+    void Promise.resolve(browser.alarms.create(RECONNECT_ALARM, { periodInMinutes: RECONNECT_ALARM_MINUTES })).catch(ignoreWorkerShutdown);
     void this.connect();
   }
 
   disable(): void {
     this.enabled = false;
     this.connectGen++;
-    void browser.alarms.clear(RECONNECT_ALARM);
+    void browser.alarms.clear(RECONNECT_ALARM).catch(ignoreWorkerShutdown);
     this.clearReconnect();
     this.cleanup();
     this.setProblem(null);

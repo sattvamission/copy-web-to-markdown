@@ -68,4 +68,35 @@ try {
  assert.match(second,/\*\*Favorite Fruit\*\*: Apple \(expanded:false\)/);
  assert.match(second,/\[Tab Button: First Tab \| active\]/);
  console.log('PASS: ARIA mixed/checked groups, accessible switch name, external combobox selection, active tabs');
+
+ await page.setContent(`<main><h1>Live readings</h1>
+   <span id="cpu-label">CPU usage</span>
+   <div role="meter" aria-labelledby="cpu-label" aria-valuenow="90" aria-valuemax="100">
+     <svg aria-hidden="true"><rect width="90"></rect></svg></div>
+   <div role="slider" aria-label="Satisfaction" aria-valuenow="9" aria-valuemax="10" aria-valuetext="Excellent"></div>
+   <div role="progressbar" aria-label="Upload" aria-valuenow="0" aria-valuemax="100"></div>
+   <progress aria-label="Pending"></progress>
+   <table><tr><th>Review</th><th>Score</th><th>Watched</th></tr>
+     <tr><td>Series</td><td><meter aria-label="Rating" max="10" value="8.5"></meter></td>
+     <td><progress aria-label="Episodes" max="12" value="3"></progress></td></tr></table>
+   <svg role="none"><g role="radio" aria-label="One star" aria-checked="false"></g>
+     <g role="radio" aria-label="Two stars" aria-checked="true"></g>
+     <g role="radio" hidden style="display:none" aria-label="INVISIBLE" aria-checked="true"></g></svg>
+   <svg role="img" aria-label="Verified purchase"><path></path></svg>
+   <svg aria-hidden="true"><title>DECORATION</title></svg>
+ </main>`);
+ const readings=await extract();
+ for(const value of ['**CPU usage**: 90/100','**Satisfaction**: 9/10 (Excellent)','**Upload**: 0/100',
+   '| Series | **Rating**: 8.5/10 | **Episodes**: 3/12 |','**One star**: unchecked','**Two stars**: checked','Verified purchase'])
+   assert.ok(readings.includes(value),value+' missing in '+readings.slice(-640));
+ assert.doesNotMatch(readings,/INVISIBLE|DECORATION|Pending\*\*: 0/);
+ await page.evaluate(()=>{
+   document.querySelector('meter').value=0;
+   document.querySelector('progress[value]').value=11;
+   document.querySelector('[role=meter]').setAttribute('aria-valuenow','21');
+ });
+ const changed=await extract();
+ assert.ok(changed.includes('| Series | **Rating**: 0/10 | **Episodes**: 11/12 |'));
+ assert.ok(changed.includes('**CPU usage**: 21/100'));
+ console.log('PASS: live numeric controls and accessible SVG ratings');
 }finally{await browser.close();}

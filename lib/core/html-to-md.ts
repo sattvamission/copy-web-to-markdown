@@ -124,6 +124,31 @@ export const isBadge = (ctx: ExtractContext, el: Element): boolean => {
 
 // --- Inline rendering (Section 27) ---
 
+// Node boundaries can insert spaces in a counter such as <span>2</span>/14.
+// Use the browser's spacing only if it represents the same numbers.
+const counterSpacing = (el: HTMLElement, label: string): string => {
+  if (!el.childElementCount || !/^\d+\s*\/\s*\d+$/.test(label)) return label;
+  const shown = cleanInline(el.innerText);
+  return shown.replace(/ /g, '') === label.replace(/ /g, '') ? shown : label;
+};
+
+const anchorLabel = (el: HTMLElement, href: string): string => {
+  const label = href ? amazonLinkLabel(el, collectAnchorText(el)) : cleanInline(el.innerText);
+  if (label) return counterSpacing(el, label);
+  const image = el.querySelector('img[alt], svg[aria-label]');
+  return getAriaName(el) || (image && isContentVisible(image) && image.getAttribute('aria-hidden') !== 'true'
+    ? cleanInline(image.getAttribute('alt')) || getAriaName(image) : '');
+};
+
+// Keep accessible data in diagrams and star pickers without exporting SVG paths or scripts.
+const renderSvg = (ctx: ExtractContext, svg: Element): string => {
+  const choices = [...svg.querySelectorAll('[role="radio"][aria-checked], [role="checkbox"][aria-checked]')]
+    .filter(item => !item.closest('[aria-hidden="true"]') && isContentVisible(item))
+    .map(item => renderControlState(ctx, item)).filter(Boolean);
+  if (choices.length) return choices.join(' ');
+  return esc(ctx, getAriaName(svg) || (svg.getAttribute('role') === 'img' ? svg.querySelector('title')?.textContent : ''));
+};
+
 export const renderInlineChildren = (
   ctx: ExtractContext,
   el: Element,
@@ -138,7 +163,10 @@ export const renderInlineChildren = (
     if (rendered) return rendered;
   }
   const parts: string[] = [];
-  for (const child of el.childNodes) {
+  const children = config.traverseShadowDom && el.shadowRoot ? el.shadowRoot.childNodes
+    : config.traverseShadowDom && el.localName === 'slot' ? (el as HTMLSlotElement).assignedNodes({ flatten: true })
+    : el.childNodes;
+  for (const child of children) {
     if (child.nodeType === Node.TEXT_NODE) {
       const t = cleanInline(child.textContent);
       if (t) parts.push(t.slice(0, config.maxTextNodeLength));
@@ -149,6 +177,11 @@ export const renderInlineChildren = (
     if (skipTags && skipTags.has(c.tagName)) continue;
     if (isSkippable(c, config)) continue;
     if (!config.includeHiddenMeaningfulText && !isContentVisible(c)) continue;
+    if (c.localName === 'svg') {
+      const label = renderSvg(ctx, c);
+      if (label) parts.push(label);
+      continue;
+    }
     const tag = c.tagName;
     if (isNativeSelectMirror(c)) continue;
     if (tag === 'LABEL') {
@@ -161,7 +194,7 @@ export const renderInlineChildren = (
     }
     const role = c.getAttribute('role') || '';
     const action = isActionInput(c);
-    if (!action && (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag) || ['checkbox', 'radio', 'switch', 'combobox', 'listbox'].includes(role))) {
+    if (!action) {
       const control = renderControlState(ctx, c);
       if (control) { parts.push(control); continue; }
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) continue;
@@ -176,7 +209,12 @@ export const renderInlineChildren = (
     }
     if (tag === 'A') {
       const href = absUrl(c.getAttribute('href') || '');
-      if (!href || isWordPressNoiseLink(href, config)) continue;
+      if (!href) {
+        const label = esc(ctx, anchorLabel(c, href));
+        if (label) parts.push(label);
+        continue;
+      }
+      if (isWordPressNoiseLink(href, config)) continue;
       const realImg = findFirstImgInAnchor(c);
       const onlyImg = realImg && isAnchorContentOnlyImage(c);
       if (realImg && onlyImg) {
@@ -198,7 +236,7 @@ export const renderInlineChildren = (
         else parts.push(`[${esc(ctx, alt || 'image')}](${href})`);
         continue;
       }
-      let text = amazonLinkLabel(c, collectAnchorText(c));
+      let text = anchorLabel(c, href);
       if (href.startsWith('mailto:') || href.startsWith('tel:')) {
         text = cleanMailtoTelLabel(href, text);
       }
@@ -349,6 +387,20 @@ export const renderForm = (ctx: ExtractContext, form: HTMLFormElement, depth: nu
 
 // --- Table rendering (Section 29) ---
 
+// Only inspect empty cells. An icon's accessible name or a number painted by
+// CSS may be the sole representation of the value. Never guess from raw data-*.
+const emptyCellLabel = (ctx: ExtractContext, cell: HTMLElement): string => {
+  for (const el of [cell, ...cell.querySelectorAll('span, i, [role="img"]')]) {
+    if (!isContentVisible(el) || isSkippable(el, ctx.config) ||
+        el.closest('[aria-hidden="true"], [data-ai-exporter-skip="true"]')) continue;
+    const generated = [getPseudoContent(el, '::before'), getPseudoContent(el, '::after')]
+      .filter(part => /^[\d.,%+−/\p{Sc}★☆\s-]+$/u.test(part)).join('');
+    const value = generated || getAriaName(el) || cleanInline(el.getAttribute('title'));
+    if (value) return esc(ctx, value);
+  }
+  return '';
+};
+
 export const renderTable = (ctx: ExtractContext, table: HTMLTableElement, depth: number): string[] => {
   const lines: string[] = [];
   const pfx = INDENT.repeat(depth);
@@ -373,7 +425,8 @@ export const renderTable = (ctx: ExtractContext, table: HTMLTableElement, depth:
   const rd = ar
     .map((tr) =>
       [...tr.querySelectorAll<HTMLElement>(':scope > th, :scope > td')].flatMap((c) => {
-        const text = renderInlineChildren(ctx, c).replace(/[\\|]/g, '\\$&').replace(/\n/g, '<br>');
+        const content = counterSpacing(c, renderInlineChildren(ctx, c)) || emptyCellLabel(ctx, c);
+        const text = content.replace(/[\\|]/g, '\\$&').replace(/\n/g, '<br>');
         const cs = Math.min(parseInt(c.getAttribute('colspan') || '1', 10) || 1, 20);
         const cells = [text];
         for (let i = 1; i < cs; i++) cells.push('');
@@ -798,6 +851,10 @@ export const renderNode = (
     return lines;
   }
   const pfx = INDENT.repeat(depth);
+  if (el.localName === 'svg') {
+    const label = renderSvg(ctx, el);
+    return label ? [pfx + label] : lines;
+  }
   // Semantic dates on Web Components (including dateboxes nested within
   // calendar cards) must survive Shadow DOM traversal and stay associated
   // with their action. Skip duplicates on descendant dateboxes.
@@ -1037,7 +1094,12 @@ export const renderNode = (
     }
   } else if (tag === 'A' && role !== 'button') {
     const href = absUrl(el.getAttribute('href') || '');
-    if (!href || isWordPressNoiseLink(href, config)) return lines;
+    if (!href) {
+      const label = esc(ctx, anchorLabel(el, href));
+      if (label) lines.push(`${pfx}- ${label}`);
+      return lines;
+    }
+    if (isWordPressNoiseLink(href, config)) return lines;
     const ri = findFirstImgInAnchor(el);
     const oi = ri && isAnchorContentOnlyImage(el);
     if (ri && oi) {
@@ -1070,7 +1132,7 @@ export const renderNode = (
         ctx.appendix.links++;
       }
     } else {
-      let text = amazonLinkLabel(el, collectAnchorText(el));
+      let text = anchorLabel(el, href);
       if (href.startsWith('mailto:') || href.startsWith('tel:')) {
         text = cleanMailtoTelLabel(href, text);
       }

@@ -391,7 +391,8 @@ export const isSkippable = (
   if (element.getAttribute('aria-hidden') === 'true') {
     if (!config.includeVisibleAriaHiddenText) return true;
     const t = cleanInline(element.textContent || '');
-    if (!(t.length >= config.minAriaHiddenTextLength && /[\p{L}\p{N}]/u.test(t))) return true;
+    const tableDash = /^[-–—]$/.test(t) && element.closest('td,th');
+    if (t.length < config.minAriaHiddenTextLength || (!tableDash && !/[\p{L}\p{N}]/u.test(t))) return true;
   }
   return false;
 };
@@ -452,6 +453,8 @@ export const getButtonFallbackLabel = (btn: Element): string => {
   // Keep the text a user can find on screen. For an icon like ×, use its accessible name.
   if (/\p{L}/u.test(t)) return t;
   const name = getAriaName(btn);
+  // The "1" in "out of 10" does not describe the selected score.
+  if (name && /\p{N}/u.test(t) && name !== t) return `${name}: ${t}`;
   if (name || t) return name || t;
   const ti = cleanInline(btn.getAttribute('title') || btn.querySelector('svg title')?.textContent ||
     btn.querySelector('img[alt]')?.getAttribute('alt') || '');

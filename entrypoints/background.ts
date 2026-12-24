@@ -17,7 +17,7 @@ import {
   type ProgressMessage,
 } from '~/lib/messages';
 import { BridgeManager, RECONNECT_ALARM, isBridgeKey, makeBridgeKey } from '~/lib/agent-bridge';
-import { reloadWhenIdle } from '~/lib/update-reload';
+import { ignoreWorkerShutdown, reloadWhenIdle } from '~/lib/update-reload';
 
 const errorText = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
@@ -80,8 +80,8 @@ const startExtraction = async ({ tabId, options }: ExtractRequestMessage, copyTo
     .executeScript({ target: { tabId }, files: ['/extractor.js'] })
     .catch((e) => {
       if (copyToClipboard) {
-        void browser.action.setBadgeText({ tabId, text: '!' });
-        void browser.action.setTitle({ tabId, title: `Copy failed: ${errorText(e)}` });
+        void browser.action.setBadgeText({ tabId, text: '!' }).catch(ignoreWorkerShutdown);
+        void browser.action.setTitle({ tabId, title: `Copy failed: ${errorText(e)}` }).catch(ignoreWorkerShutdown);
       }
       const msg: ProgressMessage = {
         type: 'PAGE2AI_PROGRESS',
@@ -96,7 +96,7 @@ const startExtraction = async ({ tabId, options }: ExtractRequestMessage, copyTo
 
 export default defineBackground(() => {
   // A toggle can arrive while initBridge still awaits storage: chain on it.
-  const bridgeReady = initBridge();
+  const bridgeReady = initBridge().catch(ignoreWorkerShutdown);
 
   browser.commands.onCommand.addListener((command, commandTab) => {
     if (command !== 'copy-page') return;
@@ -140,12 +140,12 @@ export default defineBackground(() => {
     Boolean(p.origins?.some((o) => BRIDGE_ORIGINS.includes(o)));
   browser.permissions.onAdded.addListener((p) => {
     if (!touchesBridge(p)) return;
-    void browser.storage.local.set({ [BRIDGE_STORAGE_KEY]: true });
+    void browser.storage.local.set({ [BRIDGE_STORAGE_KEY]: true }).catch(ignoreWorkerShutdown);
     void bridgeReady.then(() => bridgeManager?.enable());
   });
   browser.permissions.onRemoved.addListener((p) => {
     if (!touchesBridge(p)) return;
-    void browser.storage.local.set({ [BRIDGE_STORAGE_KEY]: false });
+    void browser.storage.local.set({ [BRIDGE_STORAGE_KEY]: false }).catch(ignoreWorkerShutdown);
     void bridgeReady.then(() => bridgeManager?.disable());
   });
 
@@ -184,10 +184,13 @@ export default defineBackground(() => {
         url: sender.tab.url ?? '',
         savedAt: Date.now(),
       };
-      void browser.storage.session.set({ [resultCacheKey(tabId)]: cached });
-      void browser.action.setBadgeBackgroundColor({ tabId, color: msg.copied === false ? '#dc2626' : '#16a34a' });
-      void browser.action.setBadgeText({ tabId, text: msg.copied === false ? '!' : '✓' });
-      if (msg.copied !== undefined) void browser.action.setTitle({ tabId, title: msg.copied ? 'Full page copied as Markdown' : 'Copy failed. Open Copy Web to Markdown and try again.' });
+      void browser.storage.session.set({ [resultCacheKey(tabId)]: cached }).catch(ignoreWorkerShutdown);
+      void browser.action.setBadgeBackgroundColor({ tabId, color: msg.copied === false ? '#dc2626' : '#16a34a' }).catch(ignoreWorkerShutdown);
+      void browser.action.setBadgeText({ tabId, text: msg.copied === false ? '!' : '✓' }).catch(ignoreWorkerShutdown);
+      if (msg.copied !== undefined) {
+        const title = msg.copied ? 'Full page copied as Markdown' : 'Copy failed. Open Copy Web to Markdown and try again.';
+        void browser.action.setTitle({ tabId, title }).catch(ignoreWorkerShutdown);
+      }
     }
 
     if (msg?.type === 'PAGE2AI_PROGRESS' && msg.step === STEP_INJECT_ERROR) {
@@ -198,7 +201,7 @@ export default defineBackground(() => {
     }
 
     if (msg?.type === 'PAGE2AI_BRIDGE_TOGGLE') {
-      void browser.storage.local.set({ [BRIDGE_STORAGE_KEY]: msg.enabled });
+      void browser.storage.local.set({ [BRIDGE_STORAGE_KEY]: msg.enabled }).catch(ignoreWorkerShutdown);
       void bridgeReady.then(() => {
         if (msg.enabled) {
           void bridgeManager?.enable();
@@ -225,7 +228,7 @@ export default defineBackground(() => {
           await bridgeReady;
           bridgeManager?.restart();
         }
-      });
+      }).catch(ignoreWorkerShutdown);
       return true;
     }
 
@@ -235,12 +238,12 @@ export default defineBackground(() => {
   // A navigation invalidates the cached result for that tab.
   browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
     if (changeInfo.status === 'loading') {
-      void browser.storage.session.remove(resultCacheKey(tabId));
-      void browser.action.setBadgeText({ tabId, text: '' });
+      void browser.storage.session.remove(resultCacheKey(tabId)).catch(ignoreWorkerShutdown);
+      void browser.action.setBadgeText({ tabId, text: '' }).catch(ignoreWorkerShutdown);
     }
   });
 
   browser.tabs.onRemoved.addListener((tabId) => {
-    void browser.storage.session.remove(resultCacheKey(tabId));
+    void browser.storage.session.remove(resultCacheKey(tabId)).catch(ignoreWorkerShutdown);
   });
 });

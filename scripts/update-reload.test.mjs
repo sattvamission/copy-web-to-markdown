@@ -10,6 +10,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MOD = process.env.UR_MODULE || join(ROOT, 'lib/update-reload.ts');
@@ -45,7 +46,7 @@ const advance = async (ms) => {
 };
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
-const { reloadWhenIdle, UPDATE_POLL_MS, UPDATE_MAX_WAIT_MS } = await import(pathToFileURL(MOD).href);
+const { ignoreWorkerShutdown, reloadWhenIdle, UPDATE_POLL_MS, UPDATE_MAX_WAIT_MS } = await import(pathToFileURL(MOD).href);
 
 // 1. Nothing in flight: reload at once.
 {
@@ -96,12 +97,45 @@ const { reloadWhenIdle, UPDATE_POLL_MS, UPDATE_MAX_WAIT_MS } = await import(path
 check('the longest wait is above a bridge convert timeout (60 s) and below 10 min',
   UPDATE_MAX_WAIT_MS > 60_000 && UPDATE_MAX_WAIT_MS < 600_000, `UPDATE_MAX_WAIT_MS=${UPDATE_MAX_WAIT_MS}`);
 
+const otherError = new Error('Storage unavailable');
+let forwarded;
+try { ignoreWorkerShutdown(otherError); } catch (error) { forwarded = error; }
+check('unrelated browser errors still propagate', forwarded === otherError);
+
 // 5. The built worker registers the handler (a policy no run calls would prove nothing).
 const artifact = process.argv[2];
 if (artifact) {
   const js = existsSync(artifact) ? readFileSync(artifact, 'utf8') : '';
   check(`${artifact}: listens for onUpdateAvailable`, js.includes('onUpdateAvailable'), js ? 'not in the bundle' : 'file missing');
   check(`${artifact}: calls runtime.reload`, /runtime\.reload\(/.test(js), 'no runtime.reload( in the bundle');
+
+  // Reload can stop a worker between dispatching an event and servicing its API calls.
+  const callbacks = {};
+  const event = name => ({ addListener(fn) { callbacks[name] = fn; } });
+  const stopped = async () => { throw new Error('No SW'); };
+  const chrome = {
+    runtime: { onStartup: event('startup'), onUpdateAvailable: event('update'), onMessage: event('message') },
+    storage: { local: { get: stopped, set: stopped }, session: { remove: stopped, set: stopped } },
+    action: { setBadgeText: stopped, setBadgeBackgroundColor: stopped, setTitle: stopped },
+    tabs: { onUpdated: event('navigate'), onRemoved: event('close') },
+    commands: { onCommand: event('command') }, alarms: { onAlarm: event('alarm') },
+    permissions: { onAdded: event('grant'), onRemoved: event('revoke') },
+  };
+  const rejected = [];
+  const record = e => rejected.push(e.message);
+  process.on('unhandledRejection', record);
+  try {
+    runInNewContext(js, { chrome, Error, console, TextEncoder, TextDecoder, URL, crypto });
+    callbacks.navigate(7, { status: 'loading' });
+    callbacks.close(7);
+    callbacks.message({ type: 'PAGE2AI_RESULT', result: {}, copied: true }, { tab: { id: 7 } });
+    callbacks.message({ type: 'PAGE2AI_BRIDGE_TOGGLE', enabled: false }, {});
+    callbacks.message({ type: 'PAGE2AI_BRIDGE_KEY' }, {}, () => {});
+    await new Promise(resolve => setImmediate(resolve));
+    check('worker shutdown leaves no unhandled API rejections', rejected.length === 0, rejected.join(', '));
+  } finally {
+    process.off('unhandledRejection', record);
+  }
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASS');
